@@ -10,7 +10,7 @@ from app.core.security import OperatorSession, require_roles
 from app.models.silo import SiloSensorMapping
 from app.routers.silo_monitoring import _source_rows, create_mapping
 from app.schemas.silo import SiloMappingCreate
-from app.services.silo_monitoring import calculate_capacity_pct, freshness_for
+from app.services.silo_monitoring import _read_latest_rows, calculate_capacity_pct, freshness_for
 
 
 class _EmptyQuery:
@@ -27,6 +27,31 @@ class _EmptyQuery:
 class _FakeDb:
     def query(self, _model):
         return _EmptyQuery()
+
+
+class _FakeMappings:
+    def all(self):
+        return []
+
+
+class _FakeResult:
+    def mappings(self):
+        return _FakeMappings()
+
+
+class _FakeConnection:
+    def __init__(self):
+        self.query = ""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def execute(self, query):
+        self.query = str(query)
+        return _FakeResult()
 
 
 class SiloMonitoringTests(unittest.TestCase):
@@ -63,6 +88,19 @@ class SiloMonitoringTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as error:
                 _source_rows()
         self.assertEqual(error.exception.status_code, 503)
+
+    def test_source_query_limits_candidates_to_newest_50_rows(self):
+        connection = _FakeConnection()
+        engine = type("Engine", (), {"connect": lambda _self: connection})()
+        with patch("app.services.silo_monitoring.get_silo_engine", return_value=engine):
+            self.assertEqual(_read_latest_rows(), [])
+
+        normalized_query = " ".join(connection.query.split())
+        limit_index = normalized_query.index("LIMIT 50")
+        latest_data_index = normalized_query.index("latest_data AS")
+        self.assertLess(limit_index, latest_data_index)
+        self.assertIn("FROM sensor_data ORDER BY created_at DESC LIMIT 50", normalized_query)
+        self.assertIn("FROM recent_data ORDER BY device_id, tag, created_at DESC", normalized_query)
 
     def test_mapping_has_equipment_foreign_key(self):
         foreign_keys = SiloSensorMapping.__table__.c.equipment_id.foreign_keys

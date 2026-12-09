@@ -60,10 +60,16 @@ def freshness_for(created_at: datetime | None, now: datetime | None = None) -> s
 def _read_latest_rows() -> list[dict]:
     query = text(
         """
-        WITH latest_data AS (
+        WITH recent_data AS (
+            SELECT device_id, tag, level_mm, plc_scale_m, status, created_at
+            FROM sensor_data
+            ORDER BY created_at DESC
+            LIMIT 50
+        ),
+        latest_data AS (
             SELECT DISTINCT ON (device_id, tag)
                 device_id, tag, level_mm, plc_scale_m, status, created_at
-            FROM sensor_data
+            FROM recent_data
             ORDER BY device_id, tag, created_at DESC
         ),
         latest_config AS (

@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from app.schemas.common import Department
+
 
 class Role(str, Enum):
     teknisi = "teknisi"
@@ -16,7 +18,7 @@ class Role(str, Enum):
 class AccountCreate(BaseModel):
     username: str
     password: str
-    department: str | None = None
+    department: Department | None = None
     position: str | None = None
     role: Role
 
@@ -24,7 +26,7 @@ class AccountCreate(BaseModel):
 class AccountUpdate(BaseModel):
     username: str | None = None
     password: str | None = None
-    department: str | None = None
+    department: Department | None = None
     position: str | None = None
     role: Role | None = None
 

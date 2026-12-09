@@ -1,10 +1,11 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import { useEffect, useMemo, useState } from "react";
 
-import { apiRequest, type Equipment, type EwoRequest } from "../../utils/api";
+import { apiRequest, type Equipment, type EwoRequest, type Section } from "../../utils/api";
 import { useAutoRefresh } from "../../hooks/useAutoRefresh";
 import { getAuthSession, getUserInitials } from "../../utils/auth";
 import SyncStatusBar from "../../component/SyncStatusBar";
+import PageHeading from "../../component/PageHeading";
 
 type CompletionForm = {
   condition_after_repair: string;
@@ -23,6 +24,7 @@ const emptyCompletion: CompletionForm = {
 export default function WorkOrders() {
   const [ewos, setEwos] = useState<EwoRequest[]>([]);
   const [equipment, setEquipment] = useState<Equipment[]>([]);
+  const [sections, setSections] = useState<Section[]>([]);
   const [selected, setSelected] = useState<EwoRequest | null>(null);
   const [form, setForm] = useState<CompletionForm>(emptyCompletion);
   const [search, setSearch] = useState("");
@@ -31,12 +33,14 @@ export default function WorkOrders() {
 
   async function loadData() {
     try {
-      const [ewoResult, equipmentResult] = await Promise.all([
+      const [ewoResult, equipmentResult, sectionResult] = await Promise.all([
         apiRequest<EwoRequest[]>("/ewo-requests"),
         apiRequest<Equipment[]>("/equipment"),
+        apiRequest<Section[]>("/equipment/sections"),
       ]);
       setEwos(ewoResult);
       setEquipment(equipmentResult);
+      setSections(sectionResult);
       setError("");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Work Orders gagal dimuat.");
@@ -44,7 +48,7 @@ export default function WorkOrders() {
   }
 
   useEffect(() => { void loadData(); }, []);
-  const { lastUpdated, isRefreshing, hasError, refreshNow } = useAutoRefresh(loadData);
+  const { isRefreshing, hasError, refreshNow } = useAutoRefresh(loadData);
   const authSession = getAuthSession();
   const isSuperAdmin = authSession?.role === "super_admin";
   const userInitials = getUserInitials(authSession);
@@ -62,6 +66,10 @@ export default function WorkOrders() {
   const equipmentNames = useMemo(
     () => new Map(equipment.map((item) => [item.id, item.name])),
     [equipment],
+  );
+  const sectionNames = useMemo(
+    () => new Map(sections.map((item) => [item.code, item.name])),
+    [sections],
   );
   const matchesSearch = (ewo: EwoRequest) => {
     const text = `${ewo.ewo_number} ${ewo.requestor_name} ${equipmentNames.get(ewo.equipment_id) || ""} ${ewo.section}`.toLowerCase();
@@ -107,7 +115,7 @@ export default function WorkOrders() {
       <td><strong>{ewo.ewo_number}</strong></td>
       <td>{ewo.requestor_name}</td>
       <td>{equipmentNames.get(ewo.equipment_id) || ewo.equipment_id}</td>
-      <td>{ewo.section}</td>
+      <td>{sectionNames.get(ewo.section) ?? `Section ${ewo.section}`}</td>
       <td>{new Date(ewo.created_at).toLocaleString()}</td>
       <td><span className={`status-badge status-${ewo.status === "completed" ? "done" : "pending"}`}>{statusLabel(ewo.status)}</span></td>
       {action && <td><button type="button" className="status-select" onClick={() => selectForCompletion(ewo)}>Isi Detail</button></td>}
@@ -116,15 +124,19 @@ export default function WorkOrders() {
 
   return (
     <div className="work-orders-page work-orders-background">
-      <header className="page-header">
-        <div><h1>Work Orders</h1><p>Open, Completing, dan History Emergency Work Order</p></div>
-        <div className="profile-initial" aria-label="Profil pengguna aktif">{userInitials}</div>
-      </header>
-      <SyncStatusBar
-        isRefreshing={isRefreshing}
-        lastUpdated={lastUpdated}
-        hasError={hasError || Boolean(error)}
-        onRefresh={() => void refreshNow()}
+      <PageHeading
+        title="Work Orders"
+        description="Open, Completing, dan History Emergency Work Order"
+        actions={
+          <>
+            <div className="header-profile" aria-label="Profil pengguna aktif">{userInitials}</div>
+            <SyncStatusBar
+              isRefreshing={isRefreshing}
+              hasError={hasError || Boolean(error)}
+              onRefresh={() => void refreshNow()}
+            />
+          </>
+        }
       />
       {error && <p className="login-error">{error}</p>}
       <section className="ewo-kpi-grid">
@@ -147,7 +159,7 @@ export default function WorkOrders() {
 
       <section className="ewo-section">
         <div className="section-title"><h2>History EWO</h2><p>EWO completed dan tidak dapat diubah lagi.</p></div>
-        <div className="history-list">{history.length ? history.map((ewo) => <div className="history-item" key={ewo.id}><div><strong>{ewo.ewo_number}</strong><p>{equipmentNames.get(ewo.equipment_id) || ewo.equipment_id} — {ewo.requestor_name}</p><small>Section {ewo.section} · {new Date(ewo.created_at).toLocaleString()}</small></div>{isSuperAdmin && <button type="button" className="delete-history-button" onClick={() => void deleteHistory(ewo)}>Hapus</button>}</div>) : <p className="empty-history">Tidak ada History EWO.</p>}</div>
+        <div className="history-list">{history.length ? history.map((ewo) => <div className="history-item" key={ewo.id}><div><strong>{ewo.ewo_number}</strong><p>{equipmentNames.get(ewo.equipment_id) || ewo.equipment_id} — {ewo.requestor_name}</p><small>{sectionNames.get(ewo.section) ?? `Section ${ewo.section}`} · {new Date(ewo.created_at).toLocaleString()}</small></div>{isSuperAdmin && <button type="button" className="delete-history-button" onClick={() => void deleteHistory(ewo)}>Hapus</button>}</div>) : <p className="empty-history">Tidak ada History EWO.</p>}</div>
       </section>
 
       {selected && <div className="ewo-modal-backdrop"><section className="ewo-completion-modal"><h2>Completing {selected.ewo_number}</h2><p>{equipmentNames.get(selected.equipment_id) || selected.equipment_id}</p><div className="operator-detail-grid">

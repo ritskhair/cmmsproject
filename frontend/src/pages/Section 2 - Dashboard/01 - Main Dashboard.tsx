@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type DashboardSummary, type FailureBySection, fetchDashboardSummary } from "../../utils/api";
+import {
+  apiRequest,
+  type DashboardSummary,
+  type FailureBySection,
+  type Section,
+  fetchDashboardSummary,
+} from "../../utils/api";
 import { getUserInitials } from "../../utils/auth";
 import { useAutoRefresh } from "../../hooks/useAutoRefresh";
 import SyncStatusBar from "../../component/SyncStatusBar";
+import PageHeading from "../../component/PageHeading";
 import {
   Bar,
   CartesianGrid,
@@ -98,9 +105,11 @@ function KpiCard({
 function FailureParetoChart({
   data,
   selectedSection,
+  sections,
 }: {
   data: FailureBySection[];
   selectedSection: string;
+  sections: Section[];
 }) {
   type ParetoDatum = {
     label: string;
@@ -111,14 +120,14 @@ function FailureParetoChart({
 
   const { chartData, grandTotal, leftTicks } = useMemo(() => {
     const sectionList = selectedSection === "all"
-      ? ["1", "2", "3", "4", "5"]
+      ? sections.map((item) => item.code)
       : [selectedSection];
     const sorted = sectionList
       .map((section) => ({
         section,
         total: data.find((item) => item.section === section)?.total ?? 0,
       }))
-      .sort((a, b) => b.total - a.total || Number(a.section) - Number(b.section));
+      .sort((a, b) => b.total - a.total || sectionList.indexOf(a.section) - sectionList.indexOf(b.section));
     const total = sorted.reduce((sum, item) => sum + item.total, 0);
     let cumulativeTotal = 0;
     const points: ParetoDatum[] = [];
@@ -126,7 +135,7 @@ function FailureParetoChart({
     sorted.forEach((item) => {
       cumulativeTotal += item.total;
       points.push({
-        label: `S${item.section}`,
+        label: sections.find((section) => section.code === item.section)?.name ?? `Section ${item.section}`,
         section: item.section,
         total: item.total,
         cumulativePercent: total === 0
@@ -141,7 +150,7 @@ function FailureParetoChart({
       (_, index) => Number(((tickMaximum / 5) * index).toFixed(1)),
     );
     return { chartData: points, grandTotal: total, leftTicks: ticks };
-  }, [data, selectedSection]);
+  }, [data, selectedSection, sections]);
 
   const renderTooltip = ({ active, payload }: TooltipContentProps) => {
     const item = payload?.find((entry) => {
@@ -284,6 +293,7 @@ function FilterPanel({
   dateFrom,
   dateTo,
   section,
+  sections,
   onApply,
   onReset,
   onClose,
@@ -291,6 +301,7 @@ function FilterPanel({
   dateFrom: string;
   dateTo: string;
   section: string;
+  sections: Section[];
   onApply: (from: string, to: string, sec: string) => void;
   onReset: () => void;
   onClose: () => void;
@@ -351,11 +362,7 @@ function FilterPanel({
               onChange={(e) => setLocalSection(e.target.value)}
             >
               <option value="all">All Section</option>
-              <option value="1">Section 1</option>
-              <option value="2">Section 2</option>
-              <option value="3">Section 3</option>
-              <option value="4">Section 4</option>
-              <option value="5">Section 5</option>
+              {sections.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
             </select>
           </div>
         </div>
@@ -381,6 +388,7 @@ export default function MaintenanceDashboard() {
   const [section, setSection] = useState("all");
 
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [sections, setSections] = useState<Section[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -411,8 +419,15 @@ export default function MaintenanceDashboard() {
   useEffect(() => {
     loadSummary(dateFrom, dateTo, section);
   }, [dateFrom, dateTo, section, loadSummary]);
+  useEffect(() => {
+    void apiRequest<Section[]>("/equipment/sections")
+      .then(setSections)
+      .catch((requestError) => {
+        setError(requestError instanceof Error ? requestError.message : "Section gagal dimuat.");
+      });
+  }, []);
   /* eslint-enable react-hooks/set-state-in-effect */
-  const { lastUpdated, isRefreshing, hasError, refreshNow } = useAutoRefresh(
+  const { isRefreshing, hasError, refreshNow } = useAutoRefresh(
     () => loadSummary(dateFrom, dateTo, section),
   );
   const userInitials = getUserInitials();
@@ -441,22 +456,17 @@ export default function MaintenanceDashboard() {
   const totalEquip = equip ? equip.operational + equip.warning + equip.critical : 0;
   const pct = (n: number) =>
     totalEquip > 0 ? `${Math.round((n / totalEquip) * 100)}%` : "0%";
+  const selectedSectionName = section === "all"
+    ? "Semua Section"
+    : sections.find((item) => item.code === section)?.name ?? `Section ${section}`;
 
   return (
     <div className="main-dashboard">
-      {/* HEADER — Filter button added */}
-      <header className="dashboard-header">
-        <div>
-          <h1 style={{ margin: 0, color: colors.maroon, fontSize: "24px", fontWeight: 700 }}>
-            Dashboard
-          </h1>
-          <p style={{ margin: "3px 0 0", color: colors.secondary, fontSize: "12px" }}>
-            {formatDisplayDate(dateFrom)} — {formatDisplayDate(dateTo)}
-            {section !== "all" ? ` · Section ${section}` : " · Semua Section"}
-          </p>
-        </div>
-
-        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+      <PageHeading
+        title="Dashboard"
+        description={`${formatDisplayDate(dateFrom)} — ${formatDisplayDate(dateTo)} · ${selectedSectionName}`}
+        actions={
+          <>
           <button
             type="button"
             className="dashboard-filter-btn"
@@ -467,13 +477,13 @@ export default function MaintenanceDashboard() {
           <div className="header-profile" aria-label="Profil pengguna aktif">
             {userInitials}
           </div>
-        </div>
-      </header>
-      <SyncStatusBar
-        isRefreshing={isRefreshing || loading}
-        lastUpdated={lastUpdated}
-        hasError={hasError || Boolean(error)}
-        onRefresh={() => void refreshNow()}
+          <SyncStatusBar
+            isRefreshing={isRefreshing || loading}
+            hasError={hasError || Boolean(error)}
+            onRefresh={() => void refreshNow()}
+          />
+          </>
+        }
       />
 
       {/* FILTER PANEL OVERLAY */}
@@ -482,6 +492,7 @@ export default function MaintenanceDashboard() {
           dateFrom={dateFrom}
           dateTo={dateTo}
           section={section}
+          sections={sections}
           onApply={handleFilterApply}
           onReset={handleFilterReset}
           onClose={() => setFilterOpen(false)}
@@ -536,7 +547,7 @@ export default function MaintenanceDashboard() {
 
       {/* CHART AND EQUIPMENT STATUS */}
       <section className="dashboard-chart-grid">
-        <FailureParetoChart data={summary?.failure_by_section ?? []} selectedSection={section} />
+        <FailureParetoChart data={summary?.failure_by_section ?? []} selectedSection={section} sections={sections} />
 
         <div
           style={{

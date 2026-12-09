@@ -100,10 +100,7 @@ export default function ImportEquipmentModal({ isOpen, onClose, onSuccess }: Pro
     <div className="modal-overlay" onClick={handleClose}>
       <div className="import-modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <span style={{ fontSize: "24px" }}>📊</span>
-            <h2>Import Equipment & Komponen</h2>
-          </div>
+          <h2>Import Equipment & Komponen</h2>
           <button type="button" className="modal-close-button" onClick={handleClose}>
             ×
           </button>
@@ -114,6 +111,9 @@ export default function ImportEquipmentModal({ isOpen, onClose, onSuccess }: Pro
           <div className="import-template-info">
             <h3>Download Template Excel</h3>
             <p>Gunakan template resmi untuk memastikan format kolom dan sheet sesuai standar.</p>
+            <p className="import-template-warning" role="note">
+              Hapus baris contoh atau data uji sebelum import. Semua baris data akan disimpan sebagai data asli.
+            </p>
           </div>
           <button
             type="button"
@@ -121,7 +121,7 @@ export default function ImportEquipmentModal({ isOpen, onClose, onSuccess }: Pro
             onClick={() => void handleDownloadTemplate()}
             disabled={isDownloadingTemplate}
           >
-            {isDownloadingTemplate ? "Mengunduh..." : "📥 Download Template"}
+            {isDownloadingTemplate ? "Mengunduh..." : "Download Template"}
           </button>
         </div>
 
@@ -164,7 +164,6 @@ export default function ImportEquipmentModal({ isOpen, onClose, onSuccess }: Pro
             ) : (
               <div className="selected-file-card">
                 <div className="file-details">
-                  <span style={{ fontSize: "24px" }}>📄</span>
                   <div>
                     <div className="file-name">{file.name}</div>
                     <div className="file-size">{(file.size / 1024).toFixed(1)} KB</div>
@@ -242,7 +241,7 @@ export default function ImportEquipmentModal({ isOpen, onClose, onSuccess }: Pro
                 onClick={() => void handleUpload()}
                 disabled={!file || isUploading}
               >
-                {isUploading ? "Memproses Data..." : "🚀 Mulai Import Data"}
+                {isUploading ? "Memproses Data..." : "Mulai Import Data"}
               </button>
             </>
           )}

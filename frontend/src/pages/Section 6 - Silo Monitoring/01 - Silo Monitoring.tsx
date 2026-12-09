@@ -15,6 +15,7 @@ import {
   type SiloSourceStatus,
 } from "../../utils/api";
 import { getAuthSession } from "../../utils/auth";
+import PageHeading from "../../component/PageHeading";
 
 function formatTime(value: string | null) {
   return value ? new Date(value).toLocaleString("id-ID") : "Belum tersedia";
@@ -69,16 +70,16 @@ export default function SiloMonitoring() {
 
   return (
     <section className="main-dashboard">
-      <header className="dashboard-header">
-        <div className="silo-page-title">
-          <span className="silo-eyebrow">OPERATIONS / TELEMETRY</span>
-          <h1>Silo Dependency</h1>
-          <p>Hubungkan silo dari ExecuSys dengan equipment CMMS yang terdampak.</p>
-        </div>
-        <button className="silo-refresh-button" type="button" onClick={() => void load()} disabled={loading}>
-          <span aria-hidden="true">↻</span> {loading ? "Memuat..." : "Refresh"}
-        </button>
-      </header>
+      <PageHeading
+        title="Silo Dependency"
+        eyebrow="Operations / Telemetry"
+        description="Hubungkan silo dari ExecuSys dengan equipment CMMS yang terdampak."
+        actions={
+          <button className="silo-refresh-button" type="button" onClick={() => void load()} disabled={loading}>
+            <span aria-hidden="true">↻</span> {loading ? "Memuat..." : "Refresh"}
+          </button>
+        }
+      />
       {sourceStatus && (
         <div className={`silo-source-banner ${sourceStatus.connected ? "connected" : "disconnected"}`} role="status">
           <span className="silo-source-dot" aria-hidden="true" />

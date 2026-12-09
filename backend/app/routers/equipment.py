@@ -1,5 +1,6 @@
 from datetime import date, datetime
 import io
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
@@ -256,17 +257,21 @@ def create_equipment(payload: EquipmentCreate, db: Session = Depends(get_db), _=
     return equipment
 
 
-def normalize_section_value(val: any) -> str:
-    if val is None:
+def normalize_section_value(val: Any) -> str | None:
+    if val is None or not str(val).strip():
         return "1"
     s = str(val).strip().lower()
-    for d in ["1", "2", "3", "4", "5"]:
-        if d in s:
-            return d
-    return "1"
+    named_sections = {"heavy equipment": "6", "supporting": "7"}
+    if s in named_sections:
+        return named_sections[s]
+    if s.startswith("section "):
+        s = s[len("section "):].strip()
+    if s in {"1", "2", "3", "4", "5", "6", "7"}:
+        return s
+    return None
 
 
-def parse_date_value(val: any) -> datetime | None:
+def parse_date_value(val: Any) -> datetime | None:
     if val is None or val == "":
         return None
     if isinstance(val, datetime):
@@ -290,6 +295,7 @@ def generate_equipment_template_bytes() -> bytes:
     header_fill = PatternFill(start_color="1E3A8A", end_color="1E3A8A", fill_type="solid")
     header_font = Font(name="Segoe UI", size=11, bold=True, color="FFFFFF")
     guide_header_fill = PatternFill(start_color="0F766E", end_color="0F766E", fill_type="solid")
+    warning_fill = PatternFill(start_color="FEE2E2", end_color="FEE2E2", fill_type="solid")
     thin_border = Border(
         left=Side(style="thin", color="CBD5E1"),
         right=Side(style="thin", color="CBD5E1"),
@@ -299,6 +305,7 @@ def generate_equipment_template_bytes() -> bytes:
     regular_font = Font(name="Segoe UI", size=10)
     bold_font = Font(name="Segoe UI", size=10, bold=True)
     italic_font = Font(name="Segoe UI", size=9, italic=True, color="64748B")
+    warning_font = Font(name="Segoe UI", size=10, bold=True, color="991B1B")
     center_align = Alignment(horizontal="center", vertical="center")
     left_align = Alignment(horizontal="left", vertical="center")
 
@@ -310,23 +317,34 @@ def generate_equipment_template_bytes() -> bytes:
     ws_guide["A1"].font = Font(name="Segoe UI", size=14, bold=True, color="1E3A8A")
     ws_guide["A2"] = "(Sheet ini TIDAK PERLU DIHAPUS saat upload, sistem otomatis membaca sheet Equipment & Components)"
     ws_guide["A2"].font = italic_font
+    ws_guide.merge_cells("A3:C3")
+    ws_guide["A3"] = (
+        "PERINGATAN: Hapus semua baris contoh atau data uji sebelum import. "
+        "Setiap baris data akan diproses sebagai data asli."
+    )
+    ws_guide["A3"].fill = warning_fill
+    ws_guide["A3"].font = warning_font
+    ws_guide["A3"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+    ws_guide["A3"].border = thin_border
+    ws_guide.row_dimensions[3].height = 32
 
     instructions = [
         ("No", "Aturan / Fitur", "Penjelasan Lengkap"),
         ("1", "Nama Sheet & Header", "JANGAN mengubah nama sheet 'Equipment' dan 'Components', serta JANGAN mengubah teks baris header (Baris 1)."),
-        ("2", "Sheet 'Equipment'", "Wajib diisi: 'Asset ID', 'Nama Mesin', 'Tipe Mesin', 'Section' (Section 1 s/d Section 5).\nStatus bersifat opsional (jika kosong otomatis 'Operational')."),
+        ("2", "Sheet 'Equipment'", "Wajib diisi: 'Asset ID', 'Nama Mesin', 'Tipe Mesin', 'Section' (Section 1 s/d 5, Heavy Equipment (6), atau Supporting (7)).\nStatus bersifat opsional (jika kosong otomatis 'Operational')."),
         ("3", "Sheet 'Components'", "Kolom 'Asset ID Mesin' wajib diisi sama persis dengan Asset ID di sheet Equipment agar komponen langsung terhubung ke mesinnya."),
         ("4", "Tipe / Merek Komponen", "Bebas diisi merek atau tipe komponen (misal: Siemens, Mitsubishi, Omron, SMC, FESTO, dsb)."),
         ("5", "Kolom Last PM", "Opsional. Jika dikosongkan tidak apa-apa, nanti akan otomatis terupdate saat ada riwayat EWO/PM baru."),
         ("6", "Priority", "Nilai valid: High, Medium, Low. Sel kosong = tidak mengubah nilai priority yang sudah ada."),
         ("7", "Metode Upload di Web", "Bisa Drag & Drop file langsung ke browser atau klik tombol Browse/Pilih File."),
+        ("8", "Baris Contoh", "Template tidak menyediakan data contoh. Jika Anda menambahkan contoh atau data uji, hapus baris tersebut sebelum import."),
     ]
 
-    for row_idx, row_data in enumerate(instructions, start=4):
+    for row_idx, row_data in enumerate(instructions, start=5):
         for col_idx, val in enumerate(row_data, start=1):
             cell = ws_guide.cell(row=row_idx, column=col_idx, value=val)
             cell.border = thin_border
-            if row_idx == 4:
+            if row_idx == 5:
                 cell.fill = guide_header_fill
                 cell.font = header_font
                 cell.alignment = center_align
@@ -349,20 +367,6 @@ def generate_equipment_template_bytes() -> bytes:
         cell.alignment = center_align
         cell.border = thin_border
 
-    sample_eq_data = [
-        ("EQ-001", "CNC Milling Machine 01", "Machining", "Section 1", "High", "Operational", "2026-09-15"),
-        ("EQ-002", "Hydraulic Press 50T", "Pressing", "Section 2", "Medium", "", ""),
-        ("EQ-003", "Main Conveyor Line A", "Conveyor", "Section 3", "Low", "Operational", ""),
-        ("EQ-004", "Air Compressor Unit 2", "Utility", "Section 1", "", "", ""),
-        ("EQ-005", "Automated Stamping Press", "Stamping", "Section 4", "", "", ""),
-    ]
-    for row_idx, row_data in enumerate(sample_eq_data, start=2):
-        for col_idx, val in enumerate(row_data, start=1):
-            cell = ws_eq.cell(row=row_idx, column=col_idx, value=val)
-            cell.font = regular_font
-            cell.alignment = center_align if col_idx in (1, 4, 5, 6) else left_align
-            cell.border = thin_border
-
     for col in ws_eq.columns:
         max_len = max(len(str(cell.value or "")) for cell in col)
         col_letter = get_column_letter(col[0].column)
@@ -378,27 +382,6 @@ def generate_equipment_template_bytes() -> bytes:
         cell.font = header_font
         cell.alignment = center_align
         cell.border = thin_border
-
-    sample_comp_data = [
-        ("EQ-001", "Spindle Motor 7.5kW", "Mitsubishi", "Operational"),
-        ("EQ-001", "Coolant Circulation Pump", "Grundfos", ""),
-        ("EQ-001", "Ball Screw X-Axis", "THK", ""),
-        ("EQ-002", "Main Hydraulic Cylinder", "Rexroth", ""),
-        ("EQ-002", "Hydraulic Power Pack Unit", "Yuken", ""),
-        ("EQ-002", "Safety Light Curtain Sensor", "Keyence", ""),
-        ("EQ-003", "Conveyor Drive Motor 3HP", "Toshiba", ""),
-        ("EQ-003", "Rubber Belt Heavy Duty", "Habasit", ""),
-        ("EQ-004", "Screw Air End Unit", "Atlas Copco", ""),
-        ("EQ-004", "Intake Air Filter Housing", "SMC", ""),
-        ("EQ-005", "Pneumatic Clutch & Brake", "FESTO", ""),
-        ("EQ-005", "PLC Control Module FX-3U", "Mitsubishi", ""),
-    ]
-    for row_idx, row_data in enumerate(sample_comp_data, start=2):
-        for col_idx, val in enumerate(row_data, start=1):
-            cell = ws_comp.cell(row=row_idx, column=col_idx, value=val)
-            cell.font = regular_font
-            cell.alignment = center_align if col_idx in (1, 3, 4) else left_align
-            cell.border = thin_border
 
     for col in ws_comp.columns:
         max_len = max(len(str(cell.value or "")) for col_cell in col for cell in [col_cell])
@@ -532,11 +515,17 @@ async def import_equipment_excel(
 
         section_raw = ws_eq.cell(row=row_idx, column=section_col).value if section_col else "1"
         section_code = normalize_section_value(section_raw)
+        if section_code is None:
+            errors.append(f"Baris {row_idx}: Section tidak valid '{section_raw}'.")
+            continue
 
         # Match section_id
         matching_section = section_map_by_code.get(section_code)
         if not matching_section:
             matching_section = section_map_by_name.get(f"section {section_code}")
+        if not matching_section:
+            errors.append(f"Baris {row_idx}: Section {section_code} tidak tersedia.")
+            continue
 
         status_val = ws_eq.cell(row=row_idx, column=status_col).value if status_col else None
         status_str = str(status_val).strip() if status_val else "Operational"
@@ -661,7 +650,7 @@ async def import_equipment_excel(
         raise HTTPException(status_code=500, detail=f"Gagal menyimpan data import ke database: {str(e)}")
 
     return EquipmentImportSummary(
-        success=True,
+        success=not errors,
         total_equipment_created=total_equipment_created,
         total_equipment_updated=total_equipment_updated,
         total_components_added=total_components_added,
@@ -671,7 +660,7 @@ async def import_equipment_excel(
 
 @router.get("/operator/equipment", response_model=list[EquipmentResponse])
 def operator_equipment_options(
-    section: str = Query(..., pattern="^[1-5]$"),
+    section: str = Query(..., pattern="^[1-7]$"),
     db: Session = Depends(get_db),
     _=Depends(require_roles(*HIERARCHY_READ_ROLES)),
 ):
@@ -722,4 +711,4 @@ def delete_equipment(
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Equipment is referenced by an active work order and cannot be deleted")
+        raise HTTPException(status_code=409, detail="Equipment masih digunakan oleh EWO, task list, atau mapping silo dan tidak dapat dihapus.")

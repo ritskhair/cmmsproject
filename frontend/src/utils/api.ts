@@ -2,6 +2,14 @@
 // on the same origin as the frontend.
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
 
+export type SectionCode = "1" | "2" | "3" | "4" | "5" | "6" | "7";
+export type Department = "Production & QC" | "PPIC" | "MFTC" | "Others";
+export const departmentOptions: Department[] = ["Production & QC", "PPIC", "MFTC", "Others"];
+
+export function isDepartment(value: string): value is Department {
+  return departmentOptions.some((department) => department === value);
+}
+
 export class ApiError extends Error {
   status: number;
 
@@ -84,7 +92,7 @@ export type Equipment = {
   asset_id: string;
   name: string;
   type: string;
-  section: "1" | "2" | "3" | "4" | "5";
+  section: SectionCode;
   section_id: string | null;
   status: "Operational" | "Warning" | "Critical";
   priority: "High" | "Medium" | "Low" | null;
@@ -128,7 +136,7 @@ export type EwoRequest = {
   component_id: string | null;
   component_other_description: string | null;
   task_catalog_id: string | null;
-  section: "1" | "2" | "3" | "4" | "5";
+  section: SectionCode;
   shift: string;
   team_leader_name: string;
   failure_type: "total" | "partial";

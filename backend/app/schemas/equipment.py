@@ -16,6 +16,8 @@ class Section(str, Enum):
     section_3 = "3"
     section_4 = "4"
     section_5 = "5"
+    section_6 = "6"
+    section_7 = "7"
 
 
 class EquipmentCreate(BaseModel):

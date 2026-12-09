@@ -3,9 +3,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { apiRequest, type Component, type Equipment, type Section } from "../../utils/api";
-import { getUserInitials } from "../../utils/auth";
 import { useAutoRefresh } from "../../hooks/useAutoRefresh";
 import SyncStatusBar from "../../component/SyncStatusBar";
+import PageHeading from "../../component/PageHeading";
 
 type HistoryItem = {
   id: string;
@@ -28,6 +28,7 @@ export default function EquipmentDetail() {
   const [components, setComponents] = useState<Component[]>([]);
   const [sections, setSections] = useState<Section[]>([]);
   const [error, setError] = useState("");
+  const [sectionError, setSectionError] = useState("");
 
   // Component form state — status removed, defaults to "Operational"
   const [componentForm, setComponentForm] = useState({ name: "", type: "" });
@@ -49,6 +50,7 @@ export default function EquipmentDetail() {
     priority: null as Equipment["priority"],
   });
   const [savingEquipment, setSavingEquipment] = useState(false);
+  const [deletingEquipment, setDeletingEquipment] = useState(false);
 
   // Component edit state
   const [editingComponentId, setEditingComponentId] = useState<string | null>(null);
@@ -60,7 +62,11 @@ export default function EquipmentDetail() {
   const [savingComponent, setSavingComponent] = useState(false);
 
   useEffect(() => {
-    void apiRequest<Section[]>("/equipment/sections").then(setSections).catch(() => {});
+    void apiRequest<Section[]>("/equipment/sections")
+      .then(setSections)
+      .catch((requestError) => {
+        setSectionError(requestError instanceof Error ? requestError.message : "Section gagal dimuat.");
+      });
   }, []);
 
   const loadDetails = useCallback(async () => {
@@ -83,8 +89,7 @@ export default function EquipmentDetail() {
   useEffect(() => {
     void loadDetails();
   }, [loadDetails]);
-  const { lastUpdated, isRefreshing, hasError, refreshNow } = useAutoRefresh(loadDetails, { enabled: Boolean(equipmentId) });
-  const userInitials = getUserInitials();
+  const { isRefreshing, hasError, refreshNow } = useAutoRefresh(loadDetails, { enabled: Boolean(equipmentId) });
 
   // Close component menu when clicking outside
   useEffect(() => {
@@ -99,12 +104,16 @@ export default function EquipmentDetail() {
 
   async function handleDeleteEquipment() {
     if (!equipment) return;
-    if (!window.confirm(`Hapus equipment ${equipment.name}? Tindakan ini tidak dapat dibatalkan.`)) return;
+    if (!window.confirm(`Hapus equipment ${equipment.name}? Equipment yang masih terhubung ke EWO, task list, atau silo mapping tidak dapat dihapus.`)) return;
+    setDeletingEquipment(true);
+    setError("");
     try {
       await apiRequest<void>(`/equipment/${equipment.id}`, { method: "DELETE" });
-      navigate("/equipment");
+      navigate("/equipment", { replace: true });
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Equipment gagal dihapus.");
+    } finally {
+      setDeletingEquipment(false);
     }
   }
 
@@ -218,17 +227,18 @@ export default function EquipmentDetail() {
 
   return (
     <div className="page-container">
-      {/* HEADER */}
-      <header className="page-header">
-        <h1>Equipment Detail</h1>
-        <div className="header-profile" aria-label="Profil pengguna aktif">{userInitials}</div>
-      </header>
-      <SyncStatusBar
-        isRefreshing={isRefreshing}
-        lastUpdated={lastUpdated}
-        hasError={hasError || Boolean(error)}
-        onRefresh={() => void refreshNow()}
+      <PageHeading
+        title="Equipment Detail"
+        description={`${equipment.name} · ${equipment.asset_id}`}
+        actions={
+          <SyncStatusBar
+            isRefreshing={isRefreshing}
+            hasError={hasError || Boolean(error)}
+            onRefresh={() => void refreshNow()}
+          />
+        }
       />
+      {sectionError && <p className="login-error" role="alert">{sectionError}</p>}
 
       {/* EQUIPMENT TITLE STRIP — editable */}
       {editingEquipment ? (
@@ -319,7 +329,7 @@ export default function EquipmentDetail() {
           <div className="equipment-title-area">
             <h2>{equipment.asset_id} | {equipment.name}</h2>
             <span className="status-badge">{equipment.status}</span>
-            <span>Section {equipment.section}</span>
+            <span>{sections.find((section) => section.code === equipment.section)?.name ?? `Section ${equipment.section}`}</span>
             <span>{equipment.type}</span>
           </div>
           <div className="detail-actions">
@@ -333,9 +343,10 @@ export default function EquipmentDetail() {
             <button
               type="button"
               className="delete-equipment-button"
+              disabled={deletingEquipment}
               onClick={() => void handleDeleteEquipment()}
             >
-              🗑 Hapus Equipment
+              {deletingEquipment ? "Menghapus..." : "🗑 Hapus Equipment"}
             </button>
           </div>
         </section>
@@ -354,7 +365,7 @@ export default function EquipmentDetail() {
             <span className="info-compact-label">Type:</span>
             <span className="info-compact-value">{equipment.type}</span>
             <span className="info-compact-label">Section:</span>
-            <span className="info-compact-value">Section {equipment.section}</span>
+            <span className="info-compact-value">{sections.find((section) => section.code === equipment.section)?.name ?? `Section ${equipment.section}`}</span>
             <span className="info-compact-label">Priority:</span>
             <span className="info-compact-value">{equipment.priority ?? "-"}</span>
           </div>

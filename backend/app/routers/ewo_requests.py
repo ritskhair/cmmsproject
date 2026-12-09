@@ -12,7 +12,6 @@ from app.models.component import Component
 from app.models.ewo_request import EwoRequest
 from app.models.equipment_task import EquipmentTaskCatalog
 from app.schemas.ewo_request import (
-    EwoApprovalUpdate,
     EwoRequestCreate,
     EwoRequestResponse,
     EwoRequestUpdate,
@@ -123,7 +122,6 @@ def get_ewo_request(ewo_id: UUID, db: Session = Depends(get_db), _=Depends(requi
 @router.patch("/{ewo_id}/approve", response_model=EwoRequestResponse)
 def approve_ewo_request(
     ewo_id: UUID,
-    payload: EwoApprovalUpdate,
     db: Session = Depends(get_db),
     _=Depends(require_roles(*OPERATOR_APPROVAL_ROLES)),
 ):
@@ -133,20 +131,6 @@ def approve_ewo_request(
     if ewo.status != "pending":
         raise HTTPException(status_code=409, detail="EWO ini sudah diproses.")
 
-    values = payload.model_dump(exclude_unset=True)
-    if "component_id" in values:
-        component_id = values["component_id"]
-        if component_id is not None:
-            component = db.query(Component).filter(Component.id == component_id).first()
-            if not component or component.machine_id != ewo.equipment_id:
-                raise HTTPException(status_code=404, detail="Component bukan bagian dari equipment EWO")
-    if "task_list" in values:
-        task_list = values["task_list"]
-        if task_list is not None and not task_list.strip():
-            raise HTTPException(status_code=422, detail="Task list tidak boleh kosong")
-
-    for key, value in values.items():
-        setattr(ewo, key, value.strip() if isinstance(value, str) else value)
     ewo.status = "in_progress"
     ewo.approved_at = datetime.utcnow()
     db.commit()

@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from app.schemas.common import Department
+
 
 EwoStatus = Literal["pending", "in_progress", "completed"]
 FailureType = Literal["total", "partial"]
@@ -17,12 +19,14 @@ class Section(str, Enum):
     section_3 = "3"
     section_4 = "4"
     section_5 = "5"
+    section_6 = "6"
+    section_7 = "7"
 
 
 class EwoRequestCreate(BaseModel):
     section: Section
     requestor_name: str
-    department: str
+    department: Department
     equipment_id: UUID
     component_id: UUID | None = None
     component_other_description: str | None = None
@@ -37,7 +41,7 @@ class EwoRequestCreate(BaseModel):
 class EwoRequestUpdate(BaseModel):
     section: Section | None = None
     requestor_name: str | None = None
-    department: str | None = None
+    department: Department | None = None
     equipment_id: UUID | None = None
     component_id: UUID | None = None
     task_catalog_id: UUID | None = None
@@ -47,12 +51,6 @@ class EwoRequestUpdate(BaseModel):
     failure_type: FailureType | None = None
     failure_category: FailureCategory | None = None
     task_list: str | None = None
-
-
-class EwoApprovalUpdate(BaseModel):
-    task_list: str | None = None
-    component_id: UUID | None = None
-    component_other_description: str | None = None
 
 
 class EwoRequestResponse(BaseModel):

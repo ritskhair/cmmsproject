@@ -36,7 +36,9 @@ export default function OperatorLayout() {
       </header>
 
       <main className="operator-main work-orders-background">
-        <Outlet />
+        <div className="operator-content">
+          <Outlet />
+        </div>
       </main>
     </div>
   );

@@ -1,14 +1,15 @@
 import { Link } from "react-router-dom";
+import PageHeading from "../../component/PageHeading";
 
 export default function OperatorChoice() {
   return (
     <section className="operator-choice-page">
       <div className="operator-choice-card">
-        <p className="operator-eyebrow">Production Operator</p>
-        <h1>Emergency Work Order</h1>
-        <p className="operator-choice-description">
-          Pilih aktivitas yang ingin Anda lakukan pada sistem EWO.
-        </p>
+        <PageHeading
+          title="Emergency Work Order"
+          eyebrow="Production Operator"
+          description="Pilih aktivitas yang ingin Anda lakukan pada sistem EWO."
+        />
         <div className="operator-choice-actions">
           <Link className="operator-choice-button operator-choice-primary" to="/operator/request">
             Request EWO

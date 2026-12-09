@@ -6,7 +6,22 @@ import {
 } from "react";
 
 import { useNavigate } from "react-router-dom";
-import { apiRequest, type Component, type Equipment, type EquipmentTaskCatalog, type Section } from "../../utils/api";
+import {
+  apiRequest,
+  departmentOptions,
+  type Component,
+  type Equipment,
+  type EquipmentTaskCatalog,
+  type Section,
+  type SectionCode,
+} from "../../utils/api";
+import PageHeading from "../../component/PageHeading";
+
+const sectionCodes: SectionCode[] = ["1", "2", "3", "4", "5", "6", "7"];
+
+function isSectionCode(code: string): code is SectionCode {
+  return sectionCodes.includes(code as SectionCode);
+}
 
 export default function OperatorEwoForm() {
   const navigate = useNavigate();
@@ -15,7 +30,7 @@ export default function OperatorEwoForm() {
   const [department, setDepartment] = useState("");
   const [sections, setSections] = useState<Section[]>([]);
   const [sectionId, setSectionId] = useState("");
-  const [section, setSection] = useState<"1" | "2" | "3" | "4" | "5">("1");
+  const [section, setSection] = useState<SectionCode>("1");
   const [equipmentId, setEquipmentId] = useState("");
   const [equipmentOptions, setEquipmentOptions] = useState<Equipment[]>([]);
   const [componentId, setComponentId] = useState("");
@@ -42,9 +57,9 @@ export default function OperatorEwoForm() {
         if (!active) return;
         setSections(loadedSections);
         const firstSection = loadedSections[0];
-        if (firstSection) {
+        if (firstSection && isSectionCode(firstSection.code)) {
           setSectionId(firstSection.id);
-          setSection(firstSection.code as typeof section);
+          setSection(firstSection.code);
         }
       })
       .catch((requestError) => {
@@ -100,9 +115,9 @@ export default function OperatorEwoForm() {
     nextSection: string,
   ) => {
     const selected = sections.find((item) => item.id === nextSection);
-    if (!selected) return;
+    if (!selected || !isSectionCode(selected.code)) return;
     setSectionId(selected.id);
-    setSection(selected.code as typeof section);
+    setSection(selected.code);
     setEquipmentId("");
     setComponentId("");
   };
@@ -199,19 +214,10 @@ export default function OperatorEwoForm() {
       </header>
 
       <main style={styles.container}>
-        <section style={styles.titleCard}>
-          <h1 style={styles.title}>
-            Emergency Work Order (EWO)
-          </h1>
-
-          <p style={styles.description}>
-            Gunakan formulir ini untuk melaporkan
-            kondisi darurat atau kritis pada mesin
-            yang membutuhkan penanganan segera.
-            Tanda bintang (*) menunjukkan form wajib diisi. 
-            Pastikan untuk mengisi seluruh form wajib sebelum mengirim EWO.
-          </p>
-        </section>
+        <PageHeading
+          title="Emergency Work Order (EWO)"
+          description="Gunakan formulir ini untuk melaporkan kondisi darurat atau kritis pada mesin yang membutuhkan penanganan segera. Tanda bintang (*) menunjukkan form wajib diisi."
+        />
 
         <form
           onSubmit={handleSubmit}
@@ -250,17 +256,9 @@ export default function OperatorEwoForm() {
                 Pilih department
               </option>
 
-              <option value="Production & QC">
-                Production & QC
-              </option>
-
-              <option value="PPIC">
-                PPIC
-              </option>
-
-              <option value="Other">
-                Other
-              </option>
+              {departmentOptions.map((option) => (
+                <option key={option} value={option}>{option}</option>
+              ))}
             </select>
           </section>
 
@@ -522,23 +520,6 @@ const styles: Record<string, React.CSSProperties> = {
     width: "100%",
     maxWidth: "900px",
     margin: "0 auto",
-  },
-
-  titleCard: {
-    background: "#ffffff",
-    padding: "24px",
-    borderRadius: "8px",
-    marginBottom: "16px",
-  },
-
-  title: {
-    marginTop: 0,
-    color: "#222222",
-  },
-
-  description: {
-    lineHeight: 1.6,
-    color: "#555555",
   },
 
   form: {

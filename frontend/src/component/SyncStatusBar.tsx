@@ -1,16 +1,14 @@
 type SyncStatusBarProps = {
   isRefreshing: boolean;
-  lastUpdated: Date | null;
   hasError?: boolean;
   onRefresh?: () => void;
 };
 
 /**
- * Displays live data synchronization status and an optional manual refresh trigger.
+ * Displays a compact sync indicator and an optional manual refresh trigger.
  */
 export default function SyncStatusBar({
   isRefreshing,
-  lastUpdated,
   hasError = false,
   onRefresh,
 }: SyncStatusBarProps) {
@@ -20,18 +18,15 @@ export default function SyncStatusBar({
       ? "sync-status-dot error"
       : "sync-status-dot";
 
-  const statusText = isRefreshing
+  const statusLabel = isRefreshing
     ? "Memperbarui data..."
     : hasError
       ? "Sinkronisasi terganggu"
-      : lastUpdated
-        ? `Live · Diperbarui ${lastUpdated.toLocaleTimeString()}`
-        : "Memuat data...";
+      : "Data tersinkronisasi";
 
   return (
-    <div className="sync-status-bar" role="status" aria-live="polite">
+    <div className="sync-status-bar" role="status" aria-live="polite" aria-label={statusLabel}>
       <span className={dotClass} aria-hidden="true" />
-      <span>{statusText}</span>
       {onRefresh && (
         <button
           type="button"

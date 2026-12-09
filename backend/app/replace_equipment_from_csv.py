@@ -1,4 +1,4 @@
-"""Replace CMMS equipment and components from the five-section machine CSV."""
+"""Replace CMMS equipment and components from the seven-section machine CSV."""
 
 import argparse
 import csv
@@ -32,7 +32,7 @@ def normalize_name(value: str) -> str:
 
 
 def read_machines(path: Path) -> dict[str, list[str]]:
-    machines: dict[str, list[str]] = {str(section): [] for section in range(1, 6)}
+    machines: dict[str, list[str]] = {str(section): [] for section in range(1, 8)}
     seen: set[tuple[str, str]] = set()
     with path.open("r", encoding="utf-8-sig", newline="") as source:
         for row in csv.reader(source):
