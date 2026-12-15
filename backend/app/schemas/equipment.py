@@ -86,25 +86,25 @@ class ComponentResponse(BaseModel):
     asset_id: str | None = None
 
 
-class EquipmentTaskCatalogResponse(BaseModel):
+class EquipmentFailureCatalogResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
     equipment_id: UUID
-    task_list: str
+    failure_description: str
     active: bool
     review_status: str
     source: str
     created_at: datetime
 
 
-class TaskCatalogImportSummary(BaseModel):
+class FailureCatalogImportSummary(BaseModel):
     success: bool
     total_created: int
     errors: list[str] = []
 
 
-class TaskCatalogReviewUpdate(BaseModel):
+class FailureCatalogReviewUpdate(BaseModel):
     review_status: Literal["approved", "rejected"]
     active: bool = True
 

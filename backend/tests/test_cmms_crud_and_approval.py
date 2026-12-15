@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 from unittest.mock import patch
 
-from fastapi import HTTPException
+from fastapi import HTTPException, UploadFile
 from openpyxl import load_workbook
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from app.models.account import Account
 from app.models.component import Component
 from app.models.equipment import Equipment
-from app.models.equipment_task import EquipmentTaskCatalog
+from app.models.equipment_failure import EquipmentFailureCatalog
 from app.models.ewo_request import EwoRequest
 from app.models.section import Section as SectionModel
 from app.models.silo import SiloSensorMapping
@@ -23,6 +23,7 @@ from app.routers.equipment import (
     delete_equipment,
     create_equipment,
     generate_equipment_template_bytes,
+    import_failure_catalog,
     normalize_section_value,
     operator_equipment_options,
     update_component,
@@ -106,8 +107,32 @@ class CmmsCrudAndApprovalTests(unittest.TestCase):
 
         self.assertEqual(workbook["Equipment"].max_row, 1)
         self.assertEqual(workbook["Components"].max_row, 1)
+        self.assertEqual(workbook["Failure Catalog"].max_row, 1)
+        self.assertEqual(
+            [cell.value for cell in workbook["Failure Catalog"][1]],
+            ["Asset ID *", "Failure Catalog *"],
+        )
+        self.assertIn("Import Failure Catalog", workbook["Panduan & Ketentuan"]["A2"].value)
         self.assertIn("PERINGATAN", workbook["Panduan & Ketentuan"]["A3"].value)
         self.assertIn("Hapus semua baris contoh", workbook["Panduan & Ketentuan"]["A3"].value)
+
+    def test_failure_catalog_import_reads_its_sheet_from_equipment_template(self):
+        workbook = load_workbook(BytesIO(generate_equipment_template_bytes()))
+        workbook["Failure Catalog"].append(["EQ-001", "Bearing overheating"])
+        output = BytesIO()
+        workbook.save(output)
+        output.seek(0)
+
+        equipment = SimpleNamespace(id=uuid4(), asset_id="EQ-001")
+        db = _FakeDb({Equipment: equipment, EquipmentFailureCatalog: None})
+        result = import_failure_catalog(
+            UploadFile(filename="template_import_equipment.xlsx", file=output),
+            db,
+            None,
+        )
+
+        self.assertEqual(result.total_created, 1)
+        self.assertEqual(db.added[0].failure_description, "Bearing overheating")
 
     def test_new_section_values_and_import_names_are_supported(self):
         self.assertEqual(normalize_section_value("Heavy Equipment"), "6")
@@ -134,7 +159,7 @@ class CmmsCrudAndApprovalTests(unittest.TestCase):
             shift="SHIFT 1",
             team_leader_name="Lead",
             failure_type="total",
-            task_list="Inspect machine",
+            failure_description="Inspect machine",
         )
         self.assertEqual(request.section.value, "6")
 
@@ -152,7 +177,7 @@ class CmmsCrudAndApprovalTests(unittest.TestCase):
                 shift="SHIFT 1",
                 team_leader_name="Lead",
                 failure_type="total",
-                task_list="Inspect machine",
+                failure_description="Inspect machine",
             )
 
         legacy_response = AccountResponse(
@@ -291,7 +316,7 @@ class CmmsCrudAndApprovalTests(unittest.TestCase):
         ewo = SimpleNamespace(
             id=uuid4(),
             status="pending",
-            task_list="Requestor task list",
+            failure_description="Requestor failure",
             component_id=uuid4(),
             component_other_description="Existing component detail",
             approved_at=None,
@@ -301,7 +326,7 @@ class CmmsCrudAndApprovalTests(unittest.TestCase):
         approved = approve_ewo_request(ewo.id, db, None)
 
         self.assertEqual(approved.status, "in_progress")
-        self.assertEqual(approved.task_list, "Requestor task list")
+        self.assertEqual(approved.failure_description, "Requestor failure")
         self.assertIsNotNone(approved.component_id)
         self.assertEqual(approved.component_other_description, "Existing component detail")
         self.assertIsNotNone(approved.approved_at)
@@ -309,17 +334,17 @@ class CmmsCrudAndApprovalTests(unittest.TestCase):
     def test_ewo_create_update_and_delete_handlers(self):
         equipment = SimpleNamespace(id=uuid4(), section="6")
         component = SimpleNamespace(id=uuid4(), machine_id=equipment.id)
-        task = SimpleNamespace(
+        failure = SimpleNamespace(
             id=uuid4(),
             equipment_id=equipment.id,
             active=True,
             review_status="approved",
-            task_list="Inspect drive",
+            failure_description="Inspect drive",
         )
         db = _FakeDb({
             Equipment: equipment,
             Component: component,
-            EquipmentTaskCatalog: task,
+            EquipmentFailureCatalog: failure,
         })
         payload = EwoRequestCreate(
             section="6",
@@ -327,7 +352,7 @@ class CmmsCrudAndApprovalTests(unittest.TestCase):
             department="Production & QC",
             equipment_id=equipment.id,
             component_id=component.id,
-            task_catalog_id=task.id,
+            failure_catalog_id=failure.id,
             shift="SHIFT 1",
             team_leader_name="Lead",
             failure_type="partial",
@@ -335,7 +360,7 @@ class CmmsCrudAndApprovalTests(unittest.TestCase):
 
         with patch("app.routers.ewo_requests.next_ewo_number", return_value="EWO-2026-0001"):
             created = create_ewo_request(payload, db, None)
-        self.assertEqual(created.task_list, "Inspect drive")
+        self.assertEqual(created.failure_description, "Inspect drive")
 
         updated = update_ewo_request(
             created.id,

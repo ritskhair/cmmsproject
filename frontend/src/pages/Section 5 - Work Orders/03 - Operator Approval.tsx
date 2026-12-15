@@ -144,8 +144,8 @@ export default function OperatorApproval() {
               <div><span>Failure category</span><strong>{selected.failure_category ?? "—"}</strong></div>
             </div>
             <div className="operator-approval-readonly-field">
-              <span>Task List / Keterangan Kerusakan</span>
-              <p>{selected.task_list || "—"}</p>
+              <span>Failure Catalog / Keterangan Kerusakan</span>
+              <p>{selected.failure_description || "—"}</p>
             </div>
             {selected.special_note && (
               <div className="operator-approval-readonly-field">

@@ -1,7 +1,8 @@
-import { Navigate, Outlet } from "react-router-dom";
+import { Navigate, Outlet, useOutletContext } from "react-router-dom";
 import { canAccess, getAuthSession, type AppPermission } from "../utils/auth";
 
 export function RequireRoleAccess({ permission }: { permission: AppPermission }) {
+  const outletContext = useOutletContext();
   const session = getAuthSession();
 
   if (!session || !session.isLoggedIn) {
@@ -12,7 +13,7 @@ export function RequireRoleAccess({ permission }: { permission: AppPermission })
     return <Navigate to={session.role === "operator" ? "/operator/work-orders" : "/work-orders"} replace />;
   }
 
-  return <Outlet />;
+  return <Outlet context={outletContext} />;
 }
 
 export default function RequireAdmin() {

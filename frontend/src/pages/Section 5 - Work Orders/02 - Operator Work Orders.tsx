@@ -11,7 +11,7 @@ import {
   departmentOptions,
   type Component,
   type Equipment,
-  type EquipmentTaskCatalog,
+  type EquipmentFailureCatalog,
   type Section,
   type SectionCode,
 } from "../../utils/api";
@@ -39,10 +39,10 @@ export default function OperatorEwoForm() {
   const [teamLeader, setTeamLeader] = useState("");
   const [shift, setShift] = useState("");
   const [failureType, setFailureType] = useState("");
-  const [taskList, setTaskList] = useState("");
-  const [taskCatalogId, setTaskCatalogId] = useState("");
-  const [taskOptions, setTaskOptions] = useState<EquipmentTaskCatalog[]>([]);
-  const [isOtherTask, setIsOtherTask] = useState(false);
+  const [failureDescription, setFailureDescription] = useState("");
+  const [failureCatalogId, setFailureCatalogId] = useState("");
+  const [failureOptions, setFailureOptions] = useState<EquipmentFailureCatalog[]>([]);
+  const [isOtherFailure, setIsOtherFailure] = useState(false);
 
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState("");
@@ -77,10 +77,10 @@ export default function OperatorEwoForm() {
     setEquipmentId("");
     setComponentId("");
     setComponentOptions([]);
-    setTaskCatalogId("");
-    setTaskList("");
-    setTaskOptions([]);
-    setIsOtherTask(false);
+    setFailureCatalogId("");
+    setFailureDescription("");
+    setFailureOptions([]);
+    setIsOtherFailure(false);
     apiRequest<Equipment[]>(`/equipment/sections/${sectionId}/machines`)
       .then((equipment) => { if (active) setEquipmentOptions(equipment); })
       .catch((requestError) => { if (active) setError(requestError instanceof Error ? requestError.message : "Machine gagal dimuat."); })
@@ -103,10 +103,10 @@ export default function OperatorEwoForm() {
   useEffect(() => {
     if (!equipmentId) return;
     let active = true;
-    apiRequest<EquipmentTaskCatalog[]>(`/equipment/machines/${equipmentId}/task-catalog`)
-      .then((tasks) => { if (active) setTaskOptions(tasks); })
+    apiRequest<EquipmentFailureCatalog[]>(`/equipment/machines/${equipmentId}/failure-catalog`)
+      .then((failures) => { if (active) setFailureOptions(failures); })
       .catch((requestError) => {
-        if (active) setError(requestError instanceof Error ? requestError.message : "Task list gagal dimuat.");
+        if (active) setError(requestError instanceof Error ? requestError.message : "Failure catalog gagal dimuat.");
       });
     return () => { active = false; };
   }, [equipmentId]);
@@ -142,7 +142,7 @@ export default function OperatorEwoForm() {
       !teamLeader ||
       !shift ||
       !failureType ||
-      !taskList
+      !failureDescription
     ) {
       setError(
         "Mohon lengkapi seluruh field wajib sebelum mengirim EWO.",
@@ -164,8 +164,8 @@ export default function OperatorEwoForm() {
           shift,
           team_leader_name: teamLeader,
           failure_type: failureType === "Total" ? "total" : "partial",
-          task_catalog_id: taskCatalogId || null,
-          task_list: taskList || null,
+          failure_catalog_id: failureCatalogId || null,
+          failure_description: failureDescription || null,
         }),
       });
       setError("");
@@ -433,38 +433,38 @@ export default function OperatorEwoForm() {
             </select>
 
             <label style={styles.label}>
-              Task List *
+              Failure Catalog *
             </label>
 
             <select
-              value={isOtherTask ? "__other__" : taskCatalogId}
+              value={isOtherFailure ? "__other__" : failureCatalogId}
               onChange={(event) => {
                 const value = event.target.value;
                 const other = value === "__other__";
-                setIsOtherTask(other);
-                setTaskCatalogId(other ? "" : value);
-                setTaskList(value === "__other__"
+                setIsOtherFailure(other);
+                setFailureCatalogId(other ? "" : value);
+                setFailureDescription(value === "__other__"
                   ? ""
-                  : taskOptions.find((item) => item.id === value)?.task_list ?? "");
+                  : failureOptions.find((item) => item.id === value)?.failure_description ?? "");
               }}
               style={styles.input}
               disabled={!equipmentId}
             >
               <option value="">
-                {!equipmentId ? "Pilih machine terlebih dahulu" : "Pilih task list"}
+                {!equipmentId ? "Pilih machine terlebih dahulu" : "Pilih Failure Catalog"}
               </option>
-              {taskOptions.map((item) => (
-                <option key={item.id} value={item.id}>{item.task_list}</option>
+              {failureOptions.map((item) => (
+                <option key={item.id} value={item.id}>{item.failure_description}</option>
               ))}
-              <option value="__other__">Others (Lainnya)</option>
+              <option value="__other__">Lainnya</option>
             </select>
 
-            {isOtherTask && (
+            {isOtherFailure && (
               <>
-                <label style={styles.label}>Task Manual *</label>
+                <label style={styles.label}>Keterangan kerusakan *</label>
                 <textarea
-                  value={taskList}
-                  onChange={(event) => setTaskList(event.target.value)}
+                  value={failureDescription}
+                  onChange={(event) => setFailureDescription(event.target.value)}
                   placeholder="Jelaskan masalah atau pekerjaan yang diperlukan"
                   rows={4}
                   style={styles.textarea}

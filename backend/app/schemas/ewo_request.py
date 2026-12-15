@@ -30,12 +30,12 @@ class EwoRequestCreate(BaseModel):
     equipment_id: UUID
     component_id: UUID | None = None
     component_other_description: str | None = None
-    task_catalog_id: UUID | None = None
+    failure_catalog_id: UUID | None = None
     shift: str
     team_leader_name: str
     failure_type: FailureType
     failure_category: FailureCategory | None = None
-    task_list: str | None = None
+    failure_description: str | None = None
 
 
 class EwoRequestUpdate(BaseModel):
@@ -44,13 +44,13 @@ class EwoRequestUpdate(BaseModel):
     department: Department | None = None
     equipment_id: UUID | None = None
     component_id: UUID | None = None
-    task_catalog_id: UUID | None = None
+    failure_catalog_id: UUID | None = None
     component_other_description: str | None = None
     shift: str | None = None
     team_leader_name: str | None = None
     failure_type: FailureType | None = None
     failure_category: FailureCategory | None = None
-    task_list: str | None = None
+    failure_description: str | None = None
 
 
 class EwoRequestResponse(BaseModel):
@@ -64,12 +64,12 @@ class EwoRequestResponse(BaseModel):
     equipment_id: UUID
     component_id: UUID | None
     component_other_description: str | None
-    task_catalog_id: UUID | None
+    failure_catalog_id: UUID | None
     shift: str
     team_leader_name: str
     failure_type: FailureType
     failure_category: FailureCategory | None
-    task_list: str | None
+    failure_description: str | None
     special_note: str | None
     status: EwoStatus
     created_at: datetime

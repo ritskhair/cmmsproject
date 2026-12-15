@@ -2,7 +2,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { apiRequest, departmentOptions, isDepartment } from "../../utils/api";
-import { getUserInitials } from "../../utils/auth";
 import { useAutoRefresh } from "../../hooks/useAutoRefresh";
 import SyncStatusBar from "../../component/SyncStatusBar";
 import PageHeading from "../../component/PageHeading";
@@ -59,8 +58,6 @@ export default function UserManagement() {
 
   useEffect(() => { void loadUsers(); }, []);
   const { isRefreshing, hasError, refreshNow } = useAutoRefresh(loadUsers);
-  const userInitials = getUserInitials();
-
   // Close menu when clicking outside
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -150,14 +147,11 @@ export default function UserManagement() {
         title="User Management"
         description="Manage system users, roles and access permissions"
         actions={
-          <>
-            <div className="profile-circle" aria-label="Profil pengguna aktif">{userInitials}</div>
-            <SyncStatusBar
-              isRefreshing={isRefreshing}
-              hasError={hasError || Boolean(error)}
-              onRefresh={() => void refreshNow()}
-            />
-          </>
+          <SyncStatusBar
+            isRefreshing={isRefreshing}
+            hasError={hasError || Boolean(error)}
+            onRefresh={() => void refreshNow()}
+          />
         }
       />
       <section className="summary-grid"><div className="summary-card"><span>Total Users</span><strong className="summary-maroon">{users.length}</strong></div><div className="summary-card"><span>Super Admin</span><strong className="summary-green">{superAdmins}</strong></div><div className="summary-card"><span>Manager</span><strong className="summary-gold">{managers}</strong></div><div className="summary-card"><span>Teknisi / Team Leader</span><strong className="summary-red">{technicians}</strong></div></section>

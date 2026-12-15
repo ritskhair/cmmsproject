@@ -14,14 +14,18 @@ import {
   type SiloSensor,
   type SiloSourceStatus,
 } from "../../utils/api";
+import { useOutletContext } from "react-router-dom";
 import { getAuthSession } from "../../utils/auth";
 import PageHeading from "../../component/PageHeading";
+import SyncStatusBar from "../../component/SyncStatusBar";
+import type { DashboardOutletContext } from "../../component/DashboardLayout";
 
 function formatTime(value: string | null) {
   return value ? new Date(value).toLocaleString("id-ID") : "Belum tersedia";
 }
 
 export default function SiloMonitoring() {
+  const { mcdmPreviewEnabled, setMcdmPreviewEnabled } = useOutletContext<DashboardOutletContext>();
   const [readings, setReadings] = useState<SiloReading[]>([]);
   const [sensors, setSensors] = useState<SiloSensor[]>([]);
   const [mappings, setMappings] = useState<SiloMapping[]>([]);
@@ -71,70 +75,155 @@ export default function SiloMonitoring() {
   return (
     <section className="main-dashboard">
       <PageHeading
-        title="Silo Dependency"
-        eyebrow="Operations / Telemetry"
-        description="Hubungkan silo dari ExecuSys dengan equipment CMMS yang terdampak."
+        title="MCDM Engine"
+        eyebrow="Maintenance / Decision Support"
+        description="Engine ini dirancang untuk mengurutkan EWO Open berdasarkan prioritas equipment, level silo, dan kesiapan mesin. Saat EWO baru masuk, perhitungan direncanakan berjalan kembali untuk memperbarui urutan seluruh EWO Open."
         actions={
-          <button className="silo-refresh-button" type="button" onClick={() => void load()} disabled={loading}>
-            <span aria-hidden="true">↻</span> {loading ? "Memuat..." : "Refresh"}
-          </button>
+          <SyncStatusBar
+            isRefreshing={loading}
+            hasError={Boolean(error)}
+            onRefresh={() => void load()}
+          />
         }
       />
-      {sourceStatus && (
-        <div className={`silo-source-banner ${sourceStatus.connected ? "connected" : "disconnected"}`} role="status">
-          <span className="silo-source-dot" aria-hidden="true" />
+      <section
+        className={`mcdm-engine-status${mcdmPreviewEnabled ? " is-preview-enabled" : ""}`}
+        aria-labelledby="mcdm-engine-status-title"
+      >
+        <div className="mcdm-engine-status-copy">
+          <span className="mcdm-section-kicker">Status engine</span>
+          <h2 id="mcdm-engine-status-title">
+            {mcdmPreviewEnabled ? "Pratinjau ON — kalkulasi belum aktif" : "Persiapan — kalkulasi belum aktif"}
+          </h2>
+          <p id="mcdm-engine-switch-description">
+            {mcdmPreviewEnabled
+              ? "Mode pratinjau hanya mengubah tampilan Open EWO. Urutan EWO tidak berubah dan peringkat belum dihitung."
+              : "Coba switch untuk melihat pratinjau tampilan Open EWO. Kalkulasi baru dapat berjalan setelah layanan backend dan penyimpanan status siap."}
+          </p>
+        </div>
+        <div className="mcdm-engine-control">
+          <span className="mcdm-engine-control-label">Engine</span>
+          <label className="mcdm-switch">
+            <input
+              type="checkbox"
+              role="switch"
+              aria-label="Pratinjau MCDM Engine"
+              aria-describedby="mcdm-engine-switch-description"
+              checked={mcdmPreviewEnabled}
+              onChange={(event) => setMcdmPreviewEnabled(event.currentTarget.checked)}
+            />
+            <span className="mcdm-switch-track" aria-hidden="true" />
+          </label>
+          <span className="mcdm-engine-control-state">
+            {mcdmPreviewEnabled ? "Pratinjau ON" : "OFF"}
+          </span>
+        </div>
+      </section>
+
+      <section className="mcdm-criteria-section" aria-labelledby="mcdm-criteria-title">
+        <div className="mcdm-section-heading mcdm-criteria-heading">
           <div>
-            <strong>{sourceStatus.connected ? "ExecuSys terhubung" : "ExecuSys belum terhubung"}</strong>
-            <span>{sourceStatus.message}</span>
+            <span className="mcdm-section-kicker">Gambaran prioritas</span>
+            <h2 id="mcdm-criteria-title">Kriteria yang direncanakan</h2>
           </div>
+          <span className="mcdm-preparation-badge">Belum dihitung</span>
         </div>
-      )}
-      {error && <p role="alert" className="form-error silo-error">{error}</p>}
-      {sourceStatus?.connected && (
-        <div className="silo-summary-grid">
-          <div className="silo-summary-card"><span>Sensor tersedia</span><strong>{sourceStatus.sensor_count}</strong></div>
-          <div className="silo-summary-card"><span>Silo terhubung</span><strong>{new Set(mappings.filter((item) => item.enabled).map((item) => `${item.device_id}:${item.tag}`)).size}</strong></div>
-          <div className="silo-summary-card"><span>Status pembacaan</span><strong>{readings.filter((item) => item.freshness === "fresh").length} fresh</strong></div>
-        </div>
-      )}
-      <div className="silo-card-grid">
-        {readings.map((reading) => (
-          <article className="silo-card" key={`${reading.device_id}:${reading.tag}`}>
-            <div className="silo-card-heading">
-              <h2>{reading.display_name || reading.tag}</h2>
-              <span className={`silo-badge ${reading.freshness}`}>{reading.freshness}</span>
-            </div>
-            <p className="silo-muted">{reading.device_id} / {reading.tag}</p>
-            <strong className="silo-capacity">
-              {reading.capacity_pct === null ? "Unavailable" : `${reading.capacity_pct.toFixed(1)}%`}
-            </strong>
-            <p>Level: {reading.level_mm === null ? "Unavailable" : `${reading.level_mm.toFixed(1)} mm (${reading.level_m?.toFixed(2)} m)`}</p>
-            <div className="silo-affected-equipment">
-              <span className="silo-muted">Equipment terdampak</span>
-              {reading.equipment.map((item) => (
-                <span key={item.id}>{item.asset_id} - {item.name}</span>
-              ))}
-            </div>
-            <p>Status sensor: {reading.sensor_status || "Unavailable"}</p>
-            <p className="silo-muted">Last updated: {formatTime(reading.source_created_at)}</p>
-            {reading.error && <p className="form-error">{reading.error}</p>}
+        <div className="mcdm-criteria-grid">
+          <article className="mcdm-criterion-card">
+            <h3>Prioritas equipment</h3>
+            <p>Menunjukkan tingkat prioritas mesin yang ditangani.</p>
           </article>
-        ))}
-        {!readings.length && sourceStatus?.connected && (
-          <div className="silo-empty-state">
-            <strong>Belum ada silo dependency</strong>
-            <span>Pilih sensor dari database ExecuSys lalu hubungkan dengan satu atau beberapa equipment CMMS.</span>
+          <article className="mcdm-criterion-card">
+            <h3>Level silo</h3>
+            <p>Mengacu pada silo yang terhubung ke mesin terdampak.</p>
+          </article>
+          <article className="mcdm-criterion-card">
+            <h3>Kesiapan mesin</h3>
+            <p>Direncanakan menggunakan informasi Readiness Group setelah dikonfirmasi.</p>
+          </article>
+        </div>
+      </section>
+
+      <section className="mcdm-readiness-card" aria-labelledby="readiness-group-title">
+        <div className="mcdm-section-heading">
+          <div>
+            <span className="mcdm-section-kicker">Persiapan</span>
+            <h2 id="readiness-group-title">Readiness Group</h2>
+          </div>
+          <span className="mcdm-preparation-badge">Informasi</span>
+        </div>
+        <p>Grup mengumpulkan mesin sejenis yang dapat menjadi unit cadangan satu sama lain.</p>
+        <ul className="mcdm-readiness-list">
+          <li><strong>R</strong> adalah jumlah unit yang dibutuhkan agar proses tetap berjalan.</li>
+          <li>Status <strong>Operational</strong> dan <strong>Warning</strong> dihitung dapat digunakan; <strong>Critical</strong> tidak.</li>
+          <li>Nilai grup dan anggotanya perlu dikonfirmasi bersama tim.</li>
+        </ul>
+      </section>
+
+      <section className="mcdm-silo-section" aria-labelledby="silo-dependency-title">
+        <div className="mcdm-section-heading mcdm-silo-heading">
+          <div>
+            <span className="mcdm-section-kicker">Kriteria level silo</span>
+            <h2 id="silo-dependency-title">Silo Dependency</h2>
+          </div>
+          <p>Pemetaan ini menghubungkan silo dengan mesin yang terdampak untuk kriteria level silo.</p>
+        </div>
+        {sourceStatus && (
+          <div className={`silo-source-banner ${sourceStatus.connected ? "connected" : "disconnected"}`} role="status">
+            <span className="silo-source-dot" aria-hidden="true" />
+            <div>
+              <strong>{sourceStatus.connected ? "ExecuSys terhubung" : "ExecuSys belum terhubung"}</strong>
+              <span>{sourceStatus.message}</span>
+            </div>
           </div>
         )}
-      </div>
-      {isAdmin && (
-        <MappingAdmin
-          sensors={sensors}
-          mappings={mappings}
-          equipment={equipment}
-          onChanged={() => void load()}
-        />
-      )}
+        {error && <p role="alert" className="form-error silo-error">{error}</p>}
+        {sourceStatus?.connected && (
+          <div className="silo-summary-grid">
+            <div className="silo-summary-card"><span>Sensor tersedia</span><strong>{sourceStatus.sensor_count}</strong></div>
+            <div className="silo-summary-card"><span>Silo terhubung</span><strong>{new Set(mappings.filter((item) => item.enabled).map((item) => `${item.device_id}:${item.tag}`)).size}</strong></div>
+            <div className="silo-summary-card"><span>Status pembacaan</span><strong>{readings.filter((item) => item.freshness === "fresh").length} fresh</strong></div>
+          </div>
+        )}
+        <div className="silo-card-grid">
+          {readings.map((reading) => (
+            <article className="silo-card" key={`${reading.device_id}:${reading.tag}`}>
+              <div className="silo-card-heading">
+                <h2>{reading.display_name || reading.tag}</h2>
+                <span className={`silo-badge ${reading.freshness}`}>{reading.freshness}</span>
+              </div>
+              <p className="silo-muted">{reading.device_id} / {reading.tag}</p>
+              <strong className="silo-capacity">
+                {reading.capacity_pct === null ? "Unavailable" : `${reading.capacity_pct.toFixed(1)}%`}
+              </strong>
+              <p>Level: {reading.level_mm === null ? "Unavailable" : `${reading.level_mm.toFixed(1)} mm (${reading.level_m?.toFixed(2)} m)`}</p>
+              <div className="silo-affected-equipment">
+                <span className="silo-muted">Equipment terdampak</span>
+                {reading.equipment.map((item) => (
+                  <span key={item.id}>{item.asset_id} - {item.name}</span>
+                ))}
+              </div>
+              <p>Status sensor: {reading.sensor_status || "Unavailable"}</p>
+              <p className="silo-muted">Last updated: {formatTime(reading.source_created_at)}</p>
+              {reading.error && <p className="form-error">{reading.error}</p>}
+            </article>
+          ))}
+          {!readings.length && sourceStatus?.connected && (
+            <div className="silo-empty-state">
+              <strong>Belum ada silo dependency</strong>
+              <span>Pilih sensor dari database ExecuSys lalu hubungkan dengan satu atau beberapa equipment CMMS.</span>
+            </div>
+          )}
+        </div>
+        {isAdmin && (
+          <MappingAdmin
+            sensors={sensors}
+            mappings={mappings}
+            equipment={equipment}
+            onChanged={() => void load()}
+          />
+        )}
+      </section>
     </section>
   );
 }
@@ -223,8 +312,8 @@ function MappingAdmin({
     <section className="silo-mapping-panel">
       <div className="silo-panel-heading">
         <div>
-          <span className="silo-section-kicker">CONFIGURATION</span>
-          <h2>Silo Dependency</h2>
+          <span className="silo-section-kicker">Pengaturan</span>
+          <h2>Pemetaan Silo</h2>
         </div>
         <span className="silo-count-badge">{groupedMappings.length} silo terhubung</span>
       </div>

@@ -6,7 +6,6 @@ import {
   type Section,
   fetchDashboardSummary,
 } from "../../utils/api";
-import { getUserInitials } from "../../utils/auth";
 import { useAutoRefresh } from "../../hooks/useAutoRefresh";
 import SyncStatusBar from "../../component/SyncStatusBar";
 import PageHeading from "../../component/PageHeading";
@@ -430,8 +429,6 @@ export default function MaintenanceDashboard() {
   const { isRefreshing, hasError, refreshNow } = useAutoRefresh(
     () => loadSummary(dateFrom, dateTo, section),
   );
-  const userInitials = getUserInitials();
-
   const handleFilterApply = (from: string, to: string, sec: string) => {
     setDateFrom(from);
     setDateTo(to);
@@ -474,9 +471,6 @@ export default function MaintenanceDashboard() {
           >
             <span style={{ fontSize: "16px" }}>⚙</span> Filter
           </button>
-          <div className="header-profile" aria-label="Profil pengguna aktif">
-            {userInitials}
-          </div>
           <SyncStatusBar
             isRefreshing={isRefreshing || loading}
             hasError={hasError || Boolean(error)}

@@ -1,11 +1,13 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import { useEffect, useMemo, useState } from "react";
+import { useOutletContext } from "react-router-dom";
 
 import { apiRequest, type Equipment, type EwoRequest, type Section } from "../../utils/api";
 import { useAutoRefresh } from "../../hooks/useAutoRefresh";
-import { getAuthSession, getUserInitials } from "../../utils/auth";
+import { getAuthSession } from "../../utils/auth";
 import SyncStatusBar from "../../component/SyncStatusBar";
 import PageHeading from "../../component/PageHeading";
+import type { DashboardOutletContext } from "../../component/DashboardLayout";
 
 type CompletionForm = {
   condition_after_repair: string;
@@ -22,6 +24,7 @@ const emptyCompletion: CompletionForm = {
 };
 
 export default function WorkOrders() {
+  const { mcdmPreviewEnabled } = useOutletContext<DashboardOutletContext>();
   const [ewos, setEwos] = useState<EwoRequest[]>([]);
   const [equipment, setEquipment] = useState<Equipment[]>([]);
   const [sections, setSections] = useState<Section[]>([]);
@@ -51,7 +54,6 @@ export default function WorkOrders() {
   const { isRefreshing, hasError, refreshNow } = useAutoRefresh(loadData);
   const authSession = getAuthSession();
   const isSuperAdmin = authSession?.role === "super_admin";
-  const userInitials = getUserInitials(authSession);
 
   async function deleteHistory(ewo: EwoRequest) {
     if (!window.confirm(`Hapus History EWO ${ewo.ewo_number}? Tindakan ini tidak dapat dibatalkan.`)) return;
@@ -110,8 +112,13 @@ export default function WorkOrders() {
   const statusLabel = (status: EwoRequest["status"]) => (
     status === "pending" ? "Open EWO" : status === "in_progress" ? "Completing EWO" : "History EWO"
   );
-  const renderRow = (ewo: EwoRequest, action = false) => (
+  const renderRow = (ewo: EwoRequest, action = false, showMcdmPreview = false) => (
     <tr key={ewo.id}>
+      {showMcdmPreview && (
+        <td className="mcdm-preview-cell">
+          <span className="mcdm-preview-placeholder">Belum dihitung</span>
+        </td>
+      )}
       <td><strong>{ewo.ewo_number}</strong></td>
       <td>{ewo.requestor_name}</td>
       <td>{equipmentNames.get(ewo.equipment_id) || ewo.equipment_id}</td>
@@ -128,14 +135,11 @@ export default function WorkOrders() {
         title="Work Orders"
         description="Open, Completing, dan History Emergency Work Order"
         actions={
-          <>
-            <div className="header-profile" aria-label="Profil pengguna aktif">{userInitials}</div>
-            <SyncStatusBar
-              isRefreshing={isRefreshing}
-              hasError={hasError || Boolean(error)}
-              onRefresh={() => void refreshNow()}
-            />
-          </>
+          <SyncStatusBar
+            isRefreshing={isRefreshing}
+            hasError={hasError || Boolean(error)}
+            onRefresh={() => void refreshNow()}
+          />
         }
       />
       {error && <p className="login-error">{error}</p>}
@@ -148,8 +152,29 @@ export default function WorkOrders() {
       <div className="ewo-toolbar"><input placeholder="Search EWO code, equipment, requestor..." value={search} onChange={(event) => setSearch(event.target.value)} /></div>
 
       <section className="ewo-section">
-        <div className="section-title"><h2>Open EWO</h2><p>EWO yang menunggu approval Production.</p></div>
-        <div className="ewo-table-wrapper"><table className="ewo-table"><thead><tr><th>EWO Code</th><th>Requestor</th><th>Equipment</th><th>Section</th><th>Created</th><th>Status</th></tr></thead><tbody>{open.length ? open.map((ewo) => renderRow(ewo)) : <tr><td colSpan={6} className="empty-row">Tidak ada Open EWO.</td></tr>}</tbody></table></div>
+        <div className="section-title">
+          <h2>Open EWO</h2>
+          <p>
+            {mcdmPreviewEnabled
+              ? "Pratinjau tampilan aktif. Urutan EWO tidak berubah dan peringkat aktual belum tersedia."
+              : "EWO yang menunggu approval Production."}
+          </p>
+        </div>
+        <div className="ewo-table-wrapper">
+          <table className={`ewo-table${mcdmPreviewEnabled ? " mcdm-preview-table" : ""}`}>
+            <thead>
+              <tr>
+                {mcdmPreviewEnabled && <th className="mcdm-preview-column">Peringkat (pratinjau)</th>}
+                <th>EWO Code</th><th>Requestor</th><th>Equipment</th><th>Section</th><th>Created</th><th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {open.length
+                ? open.map((ewo) => renderRow(ewo, false, mcdmPreviewEnabled))
+                : <tr><td colSpan={mcdmPreviewEnabled ? 7 : 6} className="empty-row">Tidak ada Open EWO.</td></tr>}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section className="ewo-section">

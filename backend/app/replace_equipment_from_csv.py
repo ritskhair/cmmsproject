@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.database import SessionLocal
 from app.models.component import Component
 from app.models.equipment import Equipment
-from app.models.equipment_task import EquipmentTaskCatalog
+from app.models.equipment_failure import EquipmentFailureCatalog
 from app.models.ewo_maintenance import EwoMaintenance
 from app.models.ewo_request import EwoRequest
 from app.models.section import Section
@@ -80,7 +80,7 @@ def component_templates(machine_name: str) -> list[tuple[str, str]]:
 def clear_existing_data(db: Session) -> None:
     db.execute(delete(EwoMaintenance))
     db.execute(delete(EwoRequest))
-    db.execute(delete(EquipmentTaskCatalog))
+    db.execute(delete(EquipmentFailureCatalog))
     db.execute(delete(Component))
     db.execute(delete(Equipment))
     db.flush()

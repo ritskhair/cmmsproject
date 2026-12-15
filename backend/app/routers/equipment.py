@@ -14,7 +14,7 @@ from app.core.database import get_db
 from app.core.security import get_current_account, require_roles
 from app.models.component import Component
 from app.models.equipment import Equipment
-from app.models.equipment_task import EquipmentTaskCatalog
+from app.models.equipment_failure import EquipmentFailureCatalog
 from app.models.section import Section as SectionModel
 from app.schemas.equipment import (
     ComponentCreate,
@@ -26,9 +26,9 @@ from app.schemas.equipment import (
     EquipmentStatus,
     EquipmentUpdate,
     SectionResponse,
-    EquipmentTaskCatalogResponse,
-    TaskCatalogImportSummary,
-    TaskCatalogReviewUpdate,
+    EquipmentFailureCatalogResponse,
+    FailureCatalogImportSummary,
+    FailureCatalogReviewUpdate,
 )
 
 router = APIRouter(prefix="/equipment", tags=["equipment"])
@@ -65,8 +65,8 @@ def list_machine_components(
     return db.query(Component).filter(Component.machine_id == machine_id).order_by(Component.created_at.desc()).all()
 
 
-@router.get("/machines/{machine_id}/task-catalog", response_model=list[EquipmentTaskCatalogResponse])
-def list_machine_task_catalog(
+@router.get("/machines/{machine_id}/failure-catalog", response_model=list[EquipmentFailureCatalogResponse])
+def list_machine_failure_catalog(
     machine_id: UUID,
     db: Session = Depends(get_db),
     _=Depends(require_roles(*HIERARCHY_READ_ROLES)),
@@ -74,19 +74,19 @@ def list_machine_task_catalog(
     if not db.query(Equipment).filter(Equipment.id == machine_id).first():
         raise HTTPException(status_code=404, detail="Machine not found")
     return (
-        db.query(EquipmentTaskCatalog)
+        db.query(EquipmentFailureCatalog)
         .filter(
-            EquipmentTaskCatalog.equipment_id == machine_id,
-            EquipmentTaskCatalog.active.is_(True),
-            EquipmentTaskCatalog.review_status == "approved",
+            EquipmentFailureCatalog.equipment_id == machine_id,
+            EquipmentFailureCatalog.active.is_(True),
+            EquipmentFailureCatalog.review_status == "approved",
         )
-        .order_by(EquipmentTaskCatalog.task_list)
+        .order_by(EquipmentFailureCatalog.failure_description)
         .all()
     )
 
 
-@router.post("/task-catalog/import", response_model=TaskCatalogImportSummary)
-def import_task_catalog(
+@router.post("/failure-catalog/import", response_model=FailureCatalogImportSummary)
+def import_failure_catalog(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     _=Depends(require_roles(*MANAGEMENT_ROLES)),
@@ -98,35 +98,48 @@ def import_task_catalog(
     except Exception as exc:
         raise HTTPException(status_code=422, detail=f"File Excel tidak dapat dibaca: {exc}") from exc
 
-    worksheet = workbook.active
+    worksheet = next(
+        (
+            sheet
+            for sheet in workbook.worksheets
+            if sheet.title.strip().casefold() == "failure catalog"
+        ),
+        workbook.active,
+    )
     rows = worksheet.iter_rows(values_only=True)
-    headers = [str(value or "").strip().lower() for value in next(rows, ())]
+    headers = [
+        str(value or "").strip().lower().replace("*", "").strip()
+        for value in next(rows, ())
+    ]
     asset_index = headers.index("asset id") if "asset id" in headers else -1
-    task_index = headers.index("task list") if "task list" in headers else -1
-    if asset_index < 0 or task_index < 0:
-        raise HTTPException(status_code=422, detail="Header wajib: Asset ID dan Task List")
+    failure_index = headers.index("failure catalog") if "failure catalog" in headers else -1
+    if asset_index < 0 or failure_index < 0:
+        raise HTTPException(
+            status_code=422,
+            detail="Sheet 'Failure Catalog' wajib memiliki header: Asset ID dan Failure Catalog",
+        )
 
     errors: list[str] = []
     created = 0
     for row_number, row in enumerate(rows, start=2):
         asset_id = str(row[asset_index] or "").strip()
-        task_list = str(row[task_index] or "").strip()
-        if not asset_id or not task_list:
-            errors.append(f"Baris {row_number}: Asset ID dan Task List wajib diisi")
+        failure_description = str(row[failure_index] or "").strip()
+        if not asset_id or not failure_description:
+            errors.append(f"Baris {row_number}: Asset ID dan Failure Catalog wajib diisi")
             continue
         equipment = db.query(Equipment).filter(Equipment.asset_id == asset_id).first()
         if not equipment:
             errors.append(f"Baris {row_number}: Asset ID '{asset_id}' tidak ditemukan")
             continue
-        duplicate = db.query(EquipmentTaskCatalog).filter(
-            EquipmentTaskCatalog.equipment_id == equipment.id,
-            EquipmentTaskCatalog.task_list == task_list,
+        duplicate = db.query(EquipmentFailureCatalog).filter(
+            EquipmentFailureCatalog.equipment_id == equipment.id,
+            EquipmentFailureCatalog.failure_description == failure_description,
         ).first()
         if duplicate:
             continue
-        db.add(EquipmentTaskCatalog(
+        db.add(EquipmentFailureCatalog(
             equipment_id=equipment.id,
-            task_list=task_list,
+            failure_description=failure_description,
             active=True,
             review_status="approved",
             source="import",
@@ -134,37 +147,37 @@ def import_task_catalog(
         created += 1
 
     db.commit()
-    return TaskCatalogImportSummary(success=not errors, total_created=created, errors=errors)
+    return FailureCatalogImportSummary(success=not errors, total_created=created, errors=errors)
 
 
-@router.get("/task-catalog/candidates", response_model=list[EquipmentTaskCatalogResponse])
-def list_task_catalog_candidates(
+@router.get("/failure-catalog/candidates", response_model=list[EquipmentFailureCatalogResponse])
+def list_failure_catalog_candidates(
     db: Session = Depends(get_db),
     _=Depends(require_roles(*MANAGEMENT_ROLES)),
 ):
     return (
-        db.query(EquipmentTaskCatalog)
-        .filter(EquipmentTaskCatalog.review_status == "pending")
-        .order_by(EquipmentTaskCatalog.created_at.desc())
+        db.query(EquipmentFailureCatalog)
+        .filter(EquipmentFailureCatalog.review_status == "pending")
+        .order_by(EquipmentFailureCatalog.created_at.desc())
         .all()
     )
 
 
-@router.patch("/task-catalog/{task_id}", response_model=EquipmentTaskCatalogResponse)
-def review_task_catalog(
-    task_id: UUID,
-    payload: TaskCatalogReviewUpdate,
+@router.patch("/failure-catalog/{failure_id}", response_model=EquipmentFailureCatalogResponse)
+def review_failure_catalog(
+    failure_id: UUID,
+    payload: FailureCatalogReviewUpdate,
     db: Session = Depends(get_db),
     _=Depends(require_roles(*MANAGEMENT_ROLES)),
 ):
-    task = db.query(EquipmentTaskCatalog).filter(EquipmentTaskCatalog.id == task_id).first()
-    if not task:
-        raise HTTPException(status_code=404, detail="Task catalog tidak ditemukan")
-    task.review_status = payload.review_status
-    task.active = payload.active if payload.review_status == "approved" else False
+    failure = db.query(EquipmentFailureCatalog).filter(EquipmentFailureCatalog.id == failure_id).first()
+    if not failure:
+        raise HTTPException(status_code=404, detail="Failure catalog tidak ditemukan")
+    failure.review_status = payload.review_status
+    failure.active = payload.active if payload.review_status == "approved" else False
     db.commit()
-    db.refresh(task)
-    return task
+    db.refresh(failure)
+    return failure
 
 
 @router.post("/machines/{machine_id}/components", response_model=ComponentResponse, status_code=201)
@@ -313,9 +326,12 @@ def generate_equipment_template_bytes() -> bytes:
     ws_guide = wb.active
     ws_guide.title = "Panduan & Ketentuan"
     ws_guide.views.sheetView[0].showGridLines = True
-    ws_guide["A1"] = "PANDUAN PENGISIAN IMPORT EQUIPMENT & KOMPONEN"
+    ws_guide["A1"] = "PANDUAN IMPORT EQUIPMENT, KOMPONEN & FAILURE CATALOG"
     ws_guide["A1"].font = Font(name="Segoe UI", size=14, bold=True, color="1E3A8A")
-    ws_guide["A2"] = "(Sheet ini TIDAK PERLU DIHAPUS saat upload, sistem otomatis membaca sheet Equipment & Components)"
+    ws_guide["A2"] = (
+        "(Sheet Equipment & Components diupload melalui Import Excel; "
+        "sheet Failure Catalog diupload melalui Import Failure Catalog)"
+    )
     ws_guide["A2"].font = italic_font
     ws_guide.merge_cells("A3:C3")
     ws_guide["A3"] = (
@@ -330,7 +346,7 @@ def generate_equipment_template_bytes() -> bytes:
 
     instructions = [
         ("No", "Aturan / Fitur", "Penjelasan Lengkap"),
-        ("1", "Nama Sheet & Header", "JANGAN mengubah nama sheet 'Equipment' dan 'Components', serta JANGAN mengubah teks baris header (Baris 1)."),
+        ("1", "Nama Sheet & Header", "JANGAN mengubah nama sheet 'Equipment', 'Components', dan 'Failure Catalog', serta JANGAN mengubah teks baris header (Baris 1)."),
         ("2", "Sheet 'Equipment'", "Wajib diisi: 'Asset ID', 'Nama Mesin', 'Tipe Mesin', 'Section' (Section 1 s/d 5, Heavy Equipment (6), atau Supporting (7)).\nStatus bersifat opsional (jika kosong otomatis 'Operational')."),
         ("3", "Sheet 'Components'", "Kolom 'Asset ID Mesin' wajib diisi sama persis dengan Asset ID di sheet Equipment agar komponen langsung terhubung ke mesinnya."),
         ("4", "Tipe / Merek Komponen", "Bebas diisi merek atau tipe komponen (misal: Siemens, Mitsubishi, Omron, SMC, FESTO, dsb)."),
@@ -338,6 +354,7 @@ def generate_equipment_template_bytes() -> bytes:
         ("6", "Priority", "Nilai valid: High, Medium, Low. Sel kosong = tidak mengubah nilai priority yang sudah ada."),
         ("7", "Metode Upload di Web", "Bisa Drag & Drop file langsung ke browser atau klik tombol Browse/Pilih File."),
         ("8", "Baris Contoh", "Template tidak menyediakan data contoh. Jika Anda menambahkan contoh atau data uji, hapus baris tersebut sebelum import."),
+        ("9", "Sheet 'Failure Catalog'", "Isi 'Asset ID' dan 'Failure Catalog'. Upload file template ini melalui tombol 'Import Failure Catalog' pada halaman Equipment. Baris katalog akan tersedia untuk EWO pada mesin terkait."),
     ]
 
     for row_idx, row_data in enumerate(instructions, start=5):
@@ -388,6 +405,20 @@ def generate_equipment_template_bytes() -> bytes:
         col_letter = get_column_letter(col[0].column)
         ws_comp.column_dimensions[col_letter].width = max(max_len + 4, 24)
 
+    # Sheet Failure Catalog
+    ws_failure = wb.create_sheet(title="Failure Catalog")
+    ws_failure.views.sheetView[0].showGridLines = True
+    failure_headers = ["Asset ID *", "Failure Catalog *"]
+    for col_idx, header in enumerate(failure_headers, start=1):
+        cell = ws_failure.cell(row=1, column=col_idx, value=header)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = center_align
+        cell.border = thin_border
+
+    ws_failure.column_dimensions["A"].width = 24
+    ws_failure.column_dimensions["B"].width = 64
+
     output = io.BytesIO()
     wb.save(output)
     return output.getvalue()
@@ -395,7 +426,7 @@ def generate_equipment_template_bytes() -> bytes:
 
 @router.get("/import-template")
 def get_import_template(
-    _=Depends(require_roles("super_admin")),
+    _=Depends(require_roles(*MANAGEMENT_ROLES)),
 ):
     excel_bytes = generate_equipment_template_bytes()
     return Response(
@@ -711,4 +742,4 @@ def delete_equipment(
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Equipment masih digunakan oleh EWO, task list, atau mapping silo dan tidak dapat dihapus.")
+        raise HTTPException(status_code=409, detail="Equipment masih digunakan oleh EWO, Failure Catalog, atau mapping silo dan tidak dapat dihapus.")

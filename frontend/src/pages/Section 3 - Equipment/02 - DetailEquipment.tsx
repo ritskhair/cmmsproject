@@ -104,7 +104,7 @@ export default function EquipmentDetail() {
 
   async function handleDeleteEquipment() {
     if (!equipment) return;
-    if (!window.confirm(`Hapus equipment ${equipment.name}? Equipment yang masih terhubung ke EWO, task list, atau silo mapping tidak dapat dihapus.`)) return;
+    if (!window.confirm(`Hapus equipment ${equipment.name}? Equipment yang masih terhubung ke EWO, Failure Catalog, atau silo mapping tidak dapat dihapus.`)) return;
     setDeletingEquipment(true);
     setError("");
     try {
@@ -231,11 +231,14 @@ export default function EquipmentDetail() {
         title="Equipment Detail"
         description={`${equipment.name} · ${equipment.asset_id}`}
         actions={
-          <SyncStatusBar
-            isRefreshing={isRefreshing}
-            hasError={hasError || Boolean(error)}
-            onRefresh={() => void refreshNow()}
-          />
+          <>
+            <Link to="/equipment" className="secondary-button equipment-back-link">← Kembali ke Equipment</Link>
+            <SyncStatusBar
+              isRefreshing={isRefreshing}
+              hasError={hasError || Boolean(error)}
+              onRefresh={() => void refreshNow()}
+            />
+          </>
         }
       />
       {sectionError && <p className="login-error" role="alert">{sectionError}</p>}
@@ -551,8 +554,6 @@ export default function EquipmentDetail() {
           {history.length === 0 && <p className="empty-state">Belum ada histori maintenance.</p>}
         </div>
       </section>
-
-      <Link to="/equipment" className="back-link">Kembali ke List Equipment</Link>
     </div>
   );
 }

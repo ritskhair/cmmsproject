@@ -117,10 +117,10 @@ export type Component = {
   created_at: string;
 };
 
-export type EquipmentTaskCatalog = {
+export type EquipmentFailureCatalog = {
   id: string;
   equipment_id: string;
-  task_list: string;
+  failure_description: string;
   active: boolean;
   review_status: string;
   source: string;
@@ -135,13 +135,13 @@ export type EwoRequest = {
   equipment_id: string;
   component_id: string | null;
   component_other_description: string | null;
-  task_catalog_id: string | null;
+  failure_catalog_id: string | null;
   section: SectionCode;
   shift: string;
   team_leader_name: string;
   failure_type: "total" | "partial";
   failure_category: "electrical" | "mechanical" | null;
-  task_list: string | null;
+  failure_description: string | null;
   special_note: string | null;
   status: "pending" | "in_progress" | "completed";
   created_at: string;
@@ -162,7 +162,7 @@ export type EwoMaintenance = {
   created_at: string;
 };
 
-export type TaskCatalogImportSummary = {
+export type FailureCatalogImportSummary = {
   success: boolean;
   total_created: number;
   errors: string[];

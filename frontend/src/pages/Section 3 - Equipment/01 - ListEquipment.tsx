@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { apiRequest, type Equipment, type Section } from "../../utils/api";
 import { getAuthSession, isOperatorRole } from "../../utils/auth";
 import ImportEquipmentModal from "./ImportEquipmentModal";
-import TaskCatalogImportModal from "./TaskCatalogImportModal";
+import FailureCatalogImportModal from "./FailureCatalogImportModal";
 import { useAutoRefresh } from "../../hooks/useAutoRefresh";
 import SyncStatusBar from "../../component/SyncStatusBar";
 import PageHeading from "../../component/PageHeading";
@@ -34,7 +34,7 @@ export default function EquipmentList() {
   const [sectionError, setSectionError] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
-  const [isTaskCatalogModalOpen, setIsTaskCatalogModalOpen] = useState(false);
+  const [isFailureCatalogModalOpen, setIsFailureCatalogModalOpen] = useState(false);
   const [form, setForm] = useState<EquipmentForm>({
     asset_id: "",
     name: "",
@@ -124,9 +124,9 @@ export default function EquipmentList() {
           <button
             type="button"
             className="secondary-button"
-            onClick={() => setIsTaskCatalogModalOpen(true)}
+            onClick={() => setIsFailureCatalogModalOpen(true)}
           >
-            Import Task List
+            Import Failure Catalog
           </button>
         )}
         <button type="button" className="primary-button" onClick={() => setShowForm((value) => !value)}>Add Equipment</button>
@@ -143,9 +143,9 @@ export default function EquipmentList() {
         onClose={() => setIsImportModalOpen(false)}
         onSuccess={() => void loadEquipment()}
       />
-      <TaskCatalogImportModal
-        isOpen={isTaskCatalogModalOpen}
-        onClose={() => setIsTaskCatalogModalOpen(false)}
+      <FailureCatalogImportModal
+        isOpen={isFailureCatalogModalOpen}
+        onClose={() => setIsFailureCatalogModalOpen(false)}
       />
     </div>
   );

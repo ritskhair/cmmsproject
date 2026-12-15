@@ -10,7 +10,7 @@ from app.core.security import require_roles
 from app.models.equipment import Equipment
 from app.models.component import Component
 from app.models.ewo_request import EwoRequest
-from app.models.equipment_task import EquipmentTaskCatalog
+from app.models.equipment_failure import EquipmentFailureCatalog
 from app.schemas.ewo_request import (
     EwoRequestCreate,
     EwoRequestResponse,
@@ -77,28 +77,28 @@ def create_ewo_request(payload: EwoRequestCreate, db: Session = Depends(get_db),
             raise HTTPException(status_code=422, detail="component_other_description is required when component_id is not provided")
 
     values = payload.model_dump()
-    task_catalog_id = values.get("task_catalog_id")
-    if task_catalog_id:
-        task = db.query(EquipmentTaskCatalog).filter(
-            EquipmentTaskCatalog.id == task_catalog_id,
-            EquipmentTaskCatalog.equipment_id == payload.equipment_id,
-            EquipmentTaskCatalog.active.is_(True),
-            EquipmentTaskCatalog.review_status == "approved",
+    failure_catalog_id = values.get("failure_catalog_id")
+    if failure_catalog_id:
+        failure = db.query(EquipmentFailureCatalog).filter(
+            EquipmentFailureCatalog.id == failure_catalog_id,
+            EquipmentFailureCatalog.equipment_id == payload.equipment_id,
+            EquipmentFailureCatalog.active.is_(True),
+            EquipmentFailureCatalog.review_status == "approved",
         ).first()
-        if not task:
-            raise HTTPException(status_code=404, detail="Task list tidak tersedia untuk equipment ini")
-        values["task_list"] = task.task_list
-    elif not values.get("task_list") or not values["task_list"].strip():
-        raise HTTPException(status_code=422, detail="Task list wajib dipilih atau diisi melalui Others")
+        if not failure:
+            raise HTTPException(status_code=404, detail="Failure catalog tidak tersedia untuk equipment ini")
+        values["failure_description"] = failure.failure_description
+    elif not values.get("failure_description") or not values["failure_description"].strip():
+        raise HTTPException(status_code=422, detail="Failure catalog wajib dipilih atau diisi melalui Others")
     else:
-        candidate = db.query(EquipmentTaskCatalog).filter(
-            EquipmentTaskCatalog.equipment_id == payload.equipment_id,
-            EquipmentTaskCatalog.task_list == values["task_list"].strip(),
+        candidate = db.query(EquipmentFailureCatalog).filter(
+            EquipmentFailureCatalog.equipment_id == payload.equipment_id,
+            EquipmentFailureCatalog.failure_description == values["failure_description"].strip(),
         ).first()
         if not candidate:
-            db.add(EquipmentTaskCatalog(
+            db.add(EquipmentFailureCatalog(
                 equipment_id=payload.equipment_id,
-                task_list=values["task_list"].strip(),
+                failure_description=values["failure_description"].strip(),
                 active=False,
                 review_status="pending",
                 source="ewo_others",

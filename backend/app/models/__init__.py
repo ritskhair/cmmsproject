@@ -3,8 +3,8 @@ from app.models.component import Component
 from app.models.equipment import Equipment
 from app.models.ewo_maintenance import EwoMaintenance
 from app.models.ewo_request import EwoRequest
-from app.models.equipment_task import EquipmentTaskCatalog
+from app.models.equipment_failure import EquipmentFailureCatalog
 from app.models.section import Section
 from app.models.silo import SiloSensorMapping
 
-__all__ = ["Account", "Component", "Equipment", "EquipmentTaskCatalog", "EwoMaintenance", "EwoRequest", "Section", "SiloSensorMapping"]
+__all__ = ["Account", "Component", "Equipment", "EquipmentFailureCatalog", "EwoMaintenance", "EwoRequest", "Section", "SiloSensorMapping"]

@@ -3,7 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import { canAccess, clearAuthSession, getAuthSession, getUserInitials, type AppPermission, type UserRole } from "../utils/auth";
 import EwoNotificationStack from "./EwoNotificationStack";
 
-type SidebarIconName = "dashboard" | "work-orders" | "equipment" | "user-management" | "silo-monitoring";
+type SidebarIconName = "dashboard" | "work-orders" | "equipment" | "user-management" | "mcdm-engine";
+
+export type DashboardOutletContext = {
+  mcdmPreviewEnabled: boolean;
+  setMcdmPreviewEnabled: (enabled: boolean) => void;
+};
 
 function SidebarIcon({ name }: { name: SidebarIconName }) {
   const paths: Record<SidebarIconName, string> = {
@@ -11,7 +16,7 @@ function SidebarIcon({ name }: { name: SidebarIconName }) {
     "work-orders": "M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 5h8M8 12h8M8 16h5",
     equipment: "M4 7h16M6 4h12v16H6V4Zm3 7h6m-6 4h4",
     "user-management": "M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm-5 8a5 5 0 0 1 10 0M15 8h5m-5 4h5m-5 4h5",
-    "silo-monitoring": "M4 19V9m5 10V5m5 14v-7m5 7V3M3 19h18",
+    "mcdm-engine": "M4 19h16M7 16V9m5 7V5m5 11v-4",
   };
 
   return (
@@ -68,10 +73,10 @@ const menuItems = [
     icon: "user-management" as SidebarIconName,
   },
   {
-    label: "Silo Dependency",
+    label: "MCDM Engine",
     path: "/silo-monitoring",
     permission: "silo-monitoring" as AppPermission,
-    icon: "silo-monitoring" as SidebarIconName,
+    icon: "mcdm-engine" as SidebarIconName,
   },
 ];
 
@@ -87,6 +92,7 @@ const roleLabels: Record<UserRole, string> = {
 export default function DashboardLayout() {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [mcdmPreviewEnabled, setMcdmPreviewEnabled] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
   const navigate = useNavigate();
@@ -296,7 +302,7 @@ export default function DashboardLayout() {
       </aside>
 
       <main className="app-main">
-        <Outlet />
+        <Outlet context={{ mcdmPreviewEnabled, setMcdmPreviewEnabled }} />
       </main>
       <EwoNotificationStack />
     </div>
