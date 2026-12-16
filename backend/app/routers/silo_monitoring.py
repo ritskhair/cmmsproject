@@ -8,7 +8,9 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.security import require_roles
 from app.models.equipment import Equipment
+from app.models.readiness import ReadinessGroup, ReadinessGroupMember
 from app.models.silo import SiloSensorMapping
+from app.schemas.readiness import ReadinessGroupCreate, ReadinessGroupResponse, ReadinessGroupUpdate
 from app.schemas.silo import (
     SiloAffectedEquipment,
     SiloAvailableSensorResponse,
@@ -35,6 +37,141 @@ def _source_rows() -> list[dict]:
         return read_latest_rows()
     except Exception as exc:
         raise HTTPException(status_code=503, detail=source_error_detail(exc)) from exc
+
+
+def _validate_readiness_members(
+    db: Session,
+    equipment_ids: list[UUID],
+    current_group_id: UUID | None = None,
+) -> list[Equipment]:
+    if len(equipment_ids) != len(set(equipment_ids)):
+        raise HTTPException(status_code=422, detail="Equipment tidak boleh dipilih dua kali")
+
+    equipment = db.query(Equipment).filter(Equipment.id.in_(equipment_ids)).all()
+    if len(equipment) != len(equipment_ids):
+        raise HTTPException(status_code=422, detail="Salah satu equipment tidak ditemukan")
+
+    equipment_types = {item.type for item in equipment}
+    if len(equipment_types) != 1:
+        raise HTTPException(status_code=422, detail="Semua anggota Readiness Group harus memiliki tipe equipment yang sama")
+
+    assignments = db.query(ReadinessGroupMember).filter(
+        ReadinessGroupMember.equipment_id.in_(equipment_ids),
+    ).all()
+    conflicting_assignments = [
+        assignment
+        for assignment in assignments
+        if assignment.group_id != current_group_id
+    ]
+    if conflicting_assignments:
+        raise HTTPException(
+            status_code=409,
+            detail="Equipment sudah digunakan di Readiness Group lain. Hapus equipment dari grup sebelumnya terlebih dahulu.",
+        )
+
+    return equipment
+
+
+@router.get("/readiness-groups", response_model=list[ReadinessGroupResponse])
+def list_readiness_groups(
+    db: Session = Depends(get_db),
+    _=Depends(require_roles(*READ_ROLES)),
+):
+    return db.query(ReadinessGroup).order_by(ReadinessGroup.name).all()
+
+
+@router.post("/readiness-groups", response_model=ReadinessGroupResponse, status_code=201)
+def create_readiness_group(
+    payload: ReadinessGroupCreate,
+    db: Session = Depends(get_db),
+    _=Depends(require_roles("super_admin")),
+):
+    equipment = _validate_readiness_members(db, payload.equipment_ids)
+    if payload.required_units > len(equipment):
+        raise HTTPException(status_code=422, detail="Nilai R tidak boleh melebihi jumlah anggota grup")
+
+    group = ReadinessGroup(
+        name=payload.name.strip(),
+        equipment_type=equipment[0].type,
+        required_units=payload.required_units,
+        members=[ReadinessGroupMember(equipment=item) for item in equipment],
+    )
+    db.add(group)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Equipment sudah digunakan di Readiness Group lain. Hapus equipment dari grup sebelumnya terlebih dahulu.",
+        ) from exc
+    db.refresh(group)
+    return group
+
+
+@router.patch("/readiness-groups/{group_id}", response_model=ReadinessGroupResponse)
+def update_readiness_group(
+    group_id: UUID,
+    payload: ReadinessGroupUpdate,
+    db: Session = Depends(get_db),
+    _=Depends(require_roles("super_admin")),
+):
+    group = db.query(ReadinessGroup).filter(ReadinessGroup.id == group_id).first()
+    if not group:
+        raise HTTPException(status_code=404, detail="Readiness Group tidak ditemukan")
+
+    values = payload.model_dump(exclude_unset=True, exclude_none=True)
+    equipment_ids = values.pop("equipment_ids", None)
+    members = group.members
+    member_count = len(members)
+    if equipment_ids is not None:
+        equipment = _validate_readiness_members(db, equipment_ids, group.id)
+        member_count = len(equipment)
+
+    required_units = values.get("required_units", group.required_units)
+    if required_units > member_count:
+        raise HTTPException(status_code=422, detail="Nilai R tidak boleh melebihi jumlah anggota grup")
+
+    if equipment_ids is not None:
+        group.equipment_type = equipment[0].type
+        requested_ids = {item.id for item in equipment}
+        existing_by_equipment = {member.equipment_id: member for member in members}
+        group.members = [
+            member
+            for member in members
+            if member.equipment_id in requested_ids
+        ] + [
+            ReadinessGroupMember(equipment=item)
+            for item in equipment
+            if item.id not in existing_by_equipment
+        ]
+
+    for key, value in values.items():
+        setattr(group, key, value.strip() if key == "name" else value)
+
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Equipment sudah digunakan di Readiness Group lain. Hapus equipment dari grup sebelumnya terlebih dahulu.",
+        ) from exc
+    db.refresh(group)
+    return group
+
+
+@router.delete("/readiness-groups/{group_id}", status_code=204)
+def delete_readiness_group(
+    group_id: UUID,
+    db: Session = Depends(get_db),
+    _=Depends(require_roles("super_admin")),
+):
+    group = db.query(ReadinessGroup).filter(ReadinessGroup.id == group_id).first()
+    if not group:
+        raise HTTPException(status_code=404, detail="Readiness Group tidak ditemukan")
+    db.delete(group)
+    db.commit()
 
 
 @router.get("/source-status", response_model=SiloSourceStatusResponse)

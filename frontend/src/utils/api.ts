@@ -19,6 +19,21 @@ export class ApiError extends Error {
   }
 }
 
+function hasJsonContent(response: Response) {
+  return response.headers.get("content-type")?.toLowerCase().includes("json") ?? false;
+}
+
+async function parseJsonResponse<T>(response: Response): Promise<T> {
+  try {
+    return (await response.json()) as T;
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw new ApiError(response.status, "Respons dari backend tidak valid. Coba lagi nanti.");
+    }
+    throw error;
+  }
+}
+
 export async function apiRequest<T>(
   path: string,
   options: RequestInit = {},
@@ -41,25 +56,26 @@ export async function apiRequest<T>(
       ...options,
       headers,
     });
-  } catch (requestError) {
-    const reason = requestError instanceof TypeError
-      ? "Periksa alamat API, CORS, dan firewall."
-      : requestError instanceof Error
-        ? requestError.message
-        : "Periksa alamat API, CORS, dan firewall.";
+  } catch {
     throw new ApiError(
       0,
-      `Backend tidak dapat dihubungi di ${API_BASE_URL}. ${reason}`,
+      "Layanan backend tidak dapat dihubungi. Pastikan backend aktif, lalu coba lagi.",
     );
+  }
+
+  if (response.status === 401) {
+    throw new ApiError(401, "Sesi login tidak valid atau telah berakhir. Silakan login kembali.");
   }
 
   if (!response.ok) {
     let message = `Request failed with status ${response.status}`;
-    try {
-      const body = (await response.json()) as { detail?: string };
-      message = body.detail || message;
-    } catch {
-      // Keep the HTTP status message when the response is not JSON.
+    if (hasJsonContent(response)) {
+      const body = await parseJsonResponse<{ detail?: unknown }>(response);
+      if (typeof body.detail === "string" && body.detail.trim()) {
+        message = body.detail;
+      }
+    } else {
+      message = "Backend belum tersedia. Pastikan layanan backend aktif, lalu coba lagi.";
     }
     throw new ApiError(response.status, message);
   }
@@ -68,7 +84,11 @@ export async function apiRequest<T>(
     return undefined as T;
   }
 
-  return (await response.json()) as T;
+  if (!hasJsonContent(response)) {
+    throw new ApiError(response.status, "Backend belum tersedia. Pastikan layanan backend aktif, lalu coba lagi.");
+  }
+
+  return parseJsonResponse<T>(response);
 }
 
 export type OperatorLoginResponse = {
@@ -233,6 +253,56 @@ export type SiloMapping = {
   created_at: string;
   updated_at: string;
 };
+
+export type ReadinessGroupMember = {
+  id: string;
+  equipment_id: string;
+  asset_id: string;
+  name: string;
+  type: string;
+  status: Equipment["status"];
+};
+
+export type ReadinessGroup = {
+  id: string;
+  name: string;
+  equipment_type: string;
+  required_units: number;
+  created_at: string;
+  updated_at: string;
+  members: ReadinessGroupMember[];
+};
+
+export type ReadinessGroupPayload = {
+  name: string;
+  required_units: number;
+  equipment_ids: string[];
+};
+
+export async function fetchReadinessGroups(): Promise<ReadinessGroup[]> {
+  return apiRequest<ReadinessGroup[]>("/silo-monitoring/readiness-groups");
+}
+
+export async function createReadinessGroup(payload: ReadinessGroupPayload): Promise<ReadinessGroup> {
+  return apiRequest<ReadinessGroup>("/silo-monitoring/readiness-groups", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateReadinessGroup(
+  groupId: string,
+  payload: ReadinessGroupPayload,
+): Promise<ReadinessGroup> {
+  return apiRequest<ReadinessGroup>(`/silo-monitoring/readiness-groups/${groupId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteReadinessGroup(groupId: string): Promise<void> {
+  return apiRequest<void>(`/silo-monitoring/readiness-groups/${groupId}`, { method: "DELETE" });
+}
 
 export async function fetchSiloReadings(): Promise<SiloReading[]> {
   return apiRequest<SiloReading[]>("/silo-monitoring/readings");

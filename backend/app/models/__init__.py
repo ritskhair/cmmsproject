@@ -6,5 +6,6 @@ from app.models.ewo_request import EwoRequest
 from app.models.equipment_failure import EquipmentFailureCatalog
 from app.models.section import Section
 from app.models.silo import SiloSensorMapping
+from app.models.readiness import ReadinessGroup, ReadinessGroupMember
 
-__all__ = ["Account", "Component", "Equipment", "EquipmentFailureCatalog", "EwoMaintenance", "EwoRequest", "Section", "SiloSensorMapping"]
+__all__ = ["Account", "Component", "Equipment", "EquipmentFailureCatalog", "EwoMaintenance", "EwoRequest", "ReadinessGroup", "ReadinessGroupMember", "Section", "SiloSensorMapping"]

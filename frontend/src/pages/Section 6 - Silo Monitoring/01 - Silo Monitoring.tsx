@@ -1,172 +1,460 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useOutletContext } from "react-router-dom";
 import {
   apiRequest,
   createSiloMapping,
+  createReadinessGroup,
   deleteSiloDependency,
+  deleteReadinessGroup,
   fetchSiloMappings,
   fetchSiloReadings,
   fetchSiloSensors,
   fetchSiloSourceStatus,
+  fetchReadinessGroups,
   updateSiloMapping,
+  updateReadinessGroup,
   type Equipment,
+  type ReadinessGroup,
+  type ReadinessGroupPayload,
   type SiloMapping,
   type SiloReading,
   type SiloSensor,
   type SiloSourceStatus,
 } from "../../utils/api";
-import { useOutletContext } from "react-router-dom";
 import { getAuthSession } from "../../utils/auth";
 import PageHeading from "../../component/PageHeading";
 import SyncStatusBar from "../../component/SyncStatusBar";
-import type { DashboardOutletContext } from "../../component/DashboardLayout";
+import type { EnginePreviewOutletContext } from "../../component/DashboardLayout";
 
 function formatTime(value: string | null) {
   return value ? new Date(value).toLocaleString("id-ID") : "Belum tersedia";
 }
 
 export default function SiloMonitoring() {
-  const { mcdmPreviewEnabled, setMcdmPreviewEnabled } = useOutletContext<DashboardOutletContext>();
   const [readings, setReadings] = useState<SiloReading[]>([]);
   const [sensors, setSensors] = useState<SiloSensor[]>([]);
   const [mappings, setMappings] = useState<SiloMapping[]>([]);
   const [equipment, setEquipment] = useState<Equipment[]>([]);
+  const [readinessGroups, setReadinessGroups] = useState<ReadinessGroup[]>([]);
   const [sourceStatus, setSourceStatus] = useState<SiloSourceStatus | null>(null);
-  const [error, setError] = useState("");
+  const [siloError, setSiloError] = useState("");
   const [loading, setLoading] = useState(false);
   const isAdmin = getAuthSession()?.role === "super_admin";
+  const { enginePreviewEnabled, setEnginePreviewEnabled } = useOutletContext<EnginePreviewOutletContext>();
+  const [groupName, setGroupName] = useState("");
+  const [requiredUnits, setRequiredUnits] = useState("1");
+  const [selectedEquipmentIds, setSelectedEquipmentIds] = useState<string[]>([]);
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
+  const [memberSearch, setMemberSearch] = useState("");
+  const [equipmentListOpen, setEquipmentListOpen] = useState(false);
+  const [groupErrors, setGroupErrors] = useState<{ name?: string; equipment_ids?: string; required_units?: string }>({});
+  const [groupError, setGroupError] = useState("");
+  const [savingGroup, setSavingGroup] = useState(false);
+  const [groupSaveMessage, setGroupSaveMessage] = useState("");
+  const equipmentListRef = useRef<HTMLDivElement>(null);
+  const equipmentListButtonRef = useRef<HTMLButtonElement>(null);
 
   const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError("");
-      const currentStatus = await fetchSiloSourceStatus();
-      setSourceStatus(currentStatus);
-      if (!currentStatus.connected) {
-        setReadings([]);
-        setSensors([]);
-        return;
-      }
-      const [currentReadings, availableSensors] = await Promise.all([
-        fetchSiloReadings(),
-        isAdmin ? fetchSiloSensors() : Promise.resolve([]),
-      ]);
-      setReadings(currentReadings);
-      setSensors(availableSensors);
-      if (isAdmin) {
-        const [currentMappings, currentEquipment] = await Promise.all([
-          fetchSiloMappings(),
-          apiRequest<Equipment[]>("/equipment"),
-        ]);
-        setMappings(currentMappings);
-        setEquipment(currentEquipment);
-      }
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Pembacaan silo gagal");
-    } finally {
-      setLoading(false);
+    setLoading(true);
+    setSiloError("");
+    setGroupError("");
+    const [statusResult, equipmentResult, groupsResult, mappingsResult] = await Promise.allSettled([
+      fetchSiloSourceStatus(),
+      apiRequest<Equipment[]>("/equipment"),
+      fetchReadinessGroups(),
+      isAdmin ? fetchSiloMappings() : Promise.resolve([]),
+    ]);
+
+    const siloErrors: string[] = [];
+    const currentStatus = statusResult.status === "fulfilled" ? statusResult.value : null;
+    setSourceStatus(currentStatus);
+    if (statusResult.status === "rejected") {
+      siloErrors.push(statusResult.reason instanceof Error ? statusResult.reason.message : "Status silo gagal dimuat");
     }
+
+    if (equipmentResult.status === "fulfilled") {
+      setEquipment(equipmentResult.value);
+    } else {
+      setEquipment([]);
+    }
+
+    if (groupsResult.status === "fulfilled") {
+      setReadinessGroups(groupsResult.value);
+    } else {
+      setGroupError(groupsResult.reason instanceof Error ? groupsResult.reason.message : "Readiness Group gagal dimuat");
+      setReadinessGroups([]);
+    }
+
+    if (mappingsResult.status === "fulfilled") {
+      setMappings(mappingsResult.value);
+    } else {
+      siloErrors.push(mappingsResult.reason instanceof Error ? mappingsResult.reason.message : "Pemetaan silo gagal dimuat");
+      setMappings([]);
+    }
+
+    if (!currentStatus?.connected) {
+      setReadings([]);
+      setSensors([]);
+      setSiloError(siloErrors.join(". "));
+      setLoading(false);
+      return;
+    }
+
+    const [readingsResult, sensorsResult] = await Promise.allSettled([
+      fetchSiloReadings(),
+      isAdmin ? fetchSiloSensors() : Promise.resolve([]),
+    ]);
+    if (readingsResult.status === "fulfilled") {
+      setReadings(readingsResult.value);
+    } else {
+      siloErrors.push(readingsResult.reason instanceof Error ? readingsResult.reason.message : "Pembacaan silo gagal");
+      setReadings([]);
+    }
+    if (sensorsResult.status === "fulfilled") {
+      setSensors(sensorsResult.value);
+    } else {
+      siloErrors.push(sensorsResult.reason instanceof Error ? sensorsResult.reason.message : "Sensor silo gagal dimuat");
+      setSensors([]);
+    }
+    setSiloError(siloErrors.join(". "));
+    setLoading(false);
   }, [isAdmin]);
+
+  const equipmentGroupNames = new Map(
+    readinessGroups.flatMap((group) => group.members.map((member) => [member.equipment_id, group.name] as const)),
+  );
+  const selectedEquipment = equipment.filter((item) => selectedEquipmentIds.includes(item.id));
+  const filteredMemberOptions = equipment.filter((item) =>
+    `${item.asset_id} ${item.name} ${item.type}`.toLowerCase().includes(memberSearch.toLowerCase()),
+  );
+
+  function resetGroupForm() {
+    setGroupName("");
+    setRequiredUnits("1");
+    setSelectedEquipmentIds([]);
+    setEditingGroupId(null);
+    setMemberSearch("");
+    setEquipmentListOpen(false);
+    setGroupErrors({});
+    setGroupError("");
+    setGroupSaveMessage("");
+  }
+
+  function startEditingGroup(group: ReadinessGroup) {
+    setEditingGroupId(group.id);
+    setGroupName(group.name);
+    setRequiredUnits(String(group.required_units));
+    setSelectedEquipmentIds(group.members.map((member) => member.equipment_id));
+    setMemberSearch("");
+    setEquipmentListOpen(false);
+    setGroupErrors({});
+    setGroupError("");
+    setGroupSaveMessage("");
+  }
+
+  function toggleGroupMember(equipmentId: string) {
+    setSelectedEquipmentIds((current) => current.includes(equipmentId)
+      ? current.filter((id) => id !== equipmentId)
+      : [...current, equipmentId]);
+    setGroupErrors((current) => ({ ...current, equipment_ids: undefined, required_units: undefined }));
+    setGroupError("");
+    setGroupSaveMessage("");
+  }
+
+  async function saveGroup() {
+    const errors: typeof groupErrors = {};
+    const rValue = Number(requiredUnits);
+    if (!groupName.trim()) errors.name = "Masukkan nama grup.";
+    if (selectedEquipmentIds.length < 2) errors.equipment_ids = "Pilih minimal dua equipment.";
+    if (!Number.isInteger(rValue) || rValue < 1 || rValue > selectedEquipmentIds.length) {
+      errors.required_units = "Jumlah minimal harus bilangan bulat dari 1 sampai jumlah equipment terpilih.";
+    }
+    if (new Set(selectedEquipment.map((item) => item.type)).size > 1) {
+      errors.equipment_ids = "Pilih equipment dengan tipe yang sama.";
+    }
+    setGroupErrors(errors);
+    setGroupError("");
+    setGroupSaveMessage("");
+    if (Object.keys(errors).length) return;
+
+    const payload: ReadinessGroupPayload = {
+      name: groupName.trim(),
+      required_units: rValue,
+      equipment_ids: selectedEquipmentIds,
+    };
+    setSavingGroup(true);
+    try {
+      const saved = editingGroupId
+        ? await updateReadinessGroup(editingGroupId, payload)
+        : await createReadinessGroup(payload);
+      setReadinessGroups((current) => editingGroupId
+        ? current.map((group) => group.id === saved.id ? saved : group)
+        : [...current, saved].sort((a, b) => a.name.localeCompare(b.name)));
+      resetGroupForm();
+      setGroupSaveMessage(editingGroupId ? "Perubahan grup tersimpan." : "Readiness Group tersimpan.");
+    } catch (reason) {
+      setGroupError(reason instanceof Error ? reason.message : "Readiness Group gagal disimpan.");
+    } finally {
+      setSavingGroup(false);
+    }
+  }
+
+  async function removeGroup(group: ReadinessGroup) {
+    if (!window.confirm(`Hapus Readiness Group "${group.name}"? Equipment anggotanya akan tersedia untuk grup lain.`)) return;
+    try {
+      await deleteReadinessGroup(group.id);
+      setReadinessGroups((current) => current.filter((item) => item.id !== group.id));
+      if (editingGroupId === group.id) resetGroupForm();
+      setGroupSaveMessage(`Readiness Group "${group.name}" dihapus.`);
+    } catch (reason) {
+      setGroupError(reason instanceof Error ? reason.message : "Readiness Group gagal dihapus.");
+    }
+  }
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(timer);
   }, [load]);
 
+  useEffect(() => {
+    if (!equipmentListOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !equipmentListRef.current?.contains(event.target)) {
+        setEquipmentListOpen(false);
+      }
+    };
+    const closeOnFocusOutside = (event: FocusEvent) => {
+      if (event.target instanceof Node && !equipmentListRef.current?.contains(event.target)) {
+        setEquipmentListOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setEquipmentListOpen(false);
+        equipmentListButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("focusin", closeOnFocusOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("focusin", closeOnFocusOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [equipmentListOpen]);
+
   return (
     <section className="main-dashboard">
       <PageHeading
         title="MCDM Engine"
         eyebrow="Maintenance / Decision Support"
-        description="Engine ini dirancang untuk mengurutkan EWO Open berdasarkan prioritas equipment, level silo, dan kesiapan mesin. Saat EWO baru masuk, perhitungan direncanakan berjalan kembali untuk memperbarui urutan seluruh EWO Open."
-        actions={
-          <SyncStatusBar
-            isRefreshing={loading}
-            hasError={Boolean(error)}
-            onRefresh={() => void load()}
-          />
-        }
+        description="Konfigurasi Priority Class, Readiness Group, dan pemetaan silo."
       />
-      <section
-        className={`mcdm-engine-status${mcdmPreviewEnabled ? " is-preview-enabled" : ""}`}
-        aria-labelledby="mcdm-engine-status-title"
-      >
-        <div className="mcdm-engine-status-copy">
-          <span className="mcdm-section-kicker">Status engine</span>
-          <h2 id="mcdm-engine-status-title">
-            {mcdmPreviewEnabled ? "Pratinjau ON — kalkulasi belum aktif" : "Persiapan — kalkulasi belum aktif"}
-          </h2>
-          <p id="mcdm-engine-switch-description">
-            {mcdmPreviewEnabled
-              ? "Mode pratinjau hanya mengubah tampilan Open EWO. Urutan EWO tidak berubah dan peringkat belum dihitung."
-              : "Coba switch untuk melihat pratinjau tampilan Open EWO. Kalkulasi baru dapat berjalan setelah layanan backend dan penyimpanan status siap."}
-          </p>
+      <section className="mcdm-ranking-status" aria-label="Status engine dan ranking EWO">
+        <div>
+          <strong>Ranking EWO — Belum dihitung</strong>
+          <span>Switch hanya mengubah tampilan Open EWO. Kalkulasi belum tersedia.</span>
         </div>
         <div className="mcdm-engine-control">
-          <span className="mcdm-engine-control-label">Engine</span>
-          <label className="mcdm-switch">
-            <input
-              type="checkbox"
-              role="switch"
-              aria-label="Pratinjau MCDM Engine"
-              aria-describedby="mcdm-engine-switch-description"
-              checked={mcdmPreviewEnabled}
-              onChange={(event) => setMcdmPreviewEnabled(event.currentTarget.checked)}
-            />
-            <span className="mcdm-switch-track" aria-hidden="true" />
-          </label>
-          <span className="mcdm-engine-control-state">
-            {mcdmPreviewEnabled ? "Pratinjau ON" : "OFF"}
-          </span>
+          <span>Engine</span>
+          <button
+            type="button"
+            className={`mcdm-engine-switch${enginePreviewEnabled ? " is-on" : ""}`}
+            role="switch"
+            aria-checked={enginePreviewEnabled}
+            aria-label="Engine, ubah pratinjau tampilan Open EWO"
+            onClick={() => setEnginePreviewEnabled(!enginePreviewEnabled)}
+          >
+            <span className="mcdm-engine-switch-thumb" />
+          </button>
+          <strong className={enginePreviewEnabled ? "is-on" : ""}>
+            {enginePreviewEnabled ? "Pratinjau ON" : "Pratinjau OFF"}
+          </strong>
         </div>
       </section>
 
-      <section className="mcdm-criteria-section" aria-labelledby="mcdm-criteria-title">
-        <div className="mcdm-section-heading mcdm-criteria-heading">
+      <section className="mcdm-criteria-section" aria-labelledby="equipment-priority-title">
+        <div className="mcdm-section-heading">
           <div>
-            <span className="mcdm-section-kicker">Gambaran prioritas</span>
-            <h2 id="mcdm-criteria-title">Kriteria yang direncanakan</h2>
+            <span className="mcdm-section-kicker">Kriteria 1</span>
+            <h2 id="equipment-priority-title">Priority Class</h2>
           </div>
-          <span className="mcdm-preparation-badge">Belum dihitung</span>
         </div>
-        <div className="mcdm-criteria-grid">
-          <article className="mcdm-criterion-card">
-            <h3>Prioritas equipment</h3>
-            <p>Menunjukkan tingkat prioritas mesin yang ditangani.</p>
-          </article>
-          <article className="mcdm-criterion-card">
-            <h3>Level silo</h3>
-            <p>Mengacu pada silo yang terhubung ke mesin terdampak.</p>
-          </article>
-          <article className="mcdm-criterion-card">
-            <h3>Kesiapan mesin</h3>
-            <p>Direncanakan menggunakan informasi Readiness Group setelah dikonfirmasi.</p>
-          </article>
-        </div>
+        <Link className="mcdm-equipment-link" to="/equipment">
+          <span className="mcdm-equipment-link-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M4 7h16M6 4h12v16H6V4Zm3 7h6m-6 4h4" /></svg>
+          </span>
+          <span className="mcdm-equipment-link-copy">
+            <strong>Kelola class equipment</strong>
+            <span>Class tiap equipment sudah tercantum di Equipment Management.</span>
+          </span>
+          <span className="mcdm-equipment-link-action">
+            Buka Equipment Management
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
+          </span>
+        </Link>
       </section>
 
       <section className="mcdm-readiness-card" aria-labelledby="readiness-group-title">
         <div className="mcdm-section-heading">
           <div>
-            <span className="mcdm-section-kicker">Persiapan</span>
+            <span className="mcdm-section-kicker">Kriteria 2</span>
             <h2 id="readiness-group-title">Readiness Group</h2>
           </div>
-          <span className="mcdm-preparation-badge">Informasi</span>
         </div>
-        <p>Grup mengumpulkan mesin sejenis yang dapat menjadi unit cadangan satu sama lain.</p>
-        <ul className="mcdm-readiness-list">
-          <li><strong>R</strong> adalah jumlah unit yang dibutuhkan agar proses tetap berjalan.</li>
-          <li>Status <strong>Operational</strong> dan <strong>Warning</strong> dihitung dapat digunakan; <strong>Critical</strong> tidak.</li>
-          <li>Nilai grup dan anggotanya perlu dikonfirmasi bersama tim.</li>
-        </ul>
+        <div className="mcdm-readiness-intro">
+          <p>Kelompokkan equipment sejenis yang dapat menjadi unit cadangan satu sama lain.</p>
+        </div>
+        {isAdmin ? (
+          <div className="mcdm-readiness-layout">
+            <form
+              className="mcdm-group-form"
+              onSubmit={(event) => { event.preventDefault(); void saveGroup(); }}
+              aria-labelledby="readiness-form-title"
+            >
+              <div className="mcdm-form-title-row">
+                <h3 id="readiness-form-title">{editingGroupId ? "Ubah Readiness Group" : "Buat Readiness Group"}</h3>
+                {editingGroupId && <button className="mcdm-text-button" type="button" onClick={resetGroupForm}>Batal mengubah</button>}
+              </div>
+              <label className="mcdm-field" htmlFor="readiness-group-name">
+                <span>Nama grup</span>
+                <input
+                  id="readiness-group-name"
+                  value={groupName}
+                  maxLength={150}
+                  aria-invalid={Boolean(groupErrors.name)}
+                  aria-describedby={groupErrors.name ? "readiness-name-error" : undefined}
+                  onChange={(event) => { setGroupName(event.target.value); setGroupErrors((current) => ({ ...current, name: undefined })); }}
+                />
+                {groupErrors.name && <span id="readiness-name-error" className="mcdm-field-error" role="alert">{groupErrors.name}</span>}
+              </label>
+              <label className="mcdm-field mcdm-r-field" htmlFor="readiness-required-units">
+                <span>Jumlah minimal</span>
+                <input
+                  id="readiness-required-units"
+                  type="number"
+                  inputMode="numeric"
+                  min="1"
+                  max={Math.max(selectedEquipmentIds.length, 1)}
+                  step="1"
+                  value={requiredUnits}
+                  aria-describedby={groupErrors.required_units ? "readiness-r-error" : "readiness-r-help"}
+                  aria-invalid={Boolean(groupErrors.required_units)}
+                  onChange={(event) => { setRequiredUnits(event.target.value); setGroupErrors((current) => ({ ...current, required_units: undefined })); }}
+                />
+                {groupErrors.required_units
+                  ? <span id="readiness-r-error" className="mcdm-field-error" role="alert">{groupErrors.required_units}</span>
+                  : <span id="readiness-r-help" className="mcdm-field-help">Unit minimum yang dibutuhkan dari {selectedEquipmentIds.length} equipment</span>}
+              </label>
+              <fieldset className="mcdm-member-picker" aria-describedby={groupErrors.equipment_ids ? "readiness-members-error" : "readiness-members-help"}>
+                <legend>Equipment list</legend>
+                <div className="mcdm-equipment-dropdown" ref={equipmentListRef}>
+                  <button
+                    ref={equipmentListButtonRef}
+                    className="mcdm-equipment-dropdown-trigger"
+                    type="button"
+                    aria-expanded={equipmentListOpen}
+                    aria-controls="readiness-members-list"
+                    onClick={() => setEquipmentListOpen((open) => !open)}
+                  >
+                    <span>{selectedEquipmentIds.length ? `${selectedEquipmentIds.length} equipment dipilih` : "Pilih equipment"}</span>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                  </button>
+                  <div
+                    className="mcdm-equipment-dropdown-menu"
+                    id="readiness-members-list"
+                    hidden={!equipmentListOpen}
+                  >
+                    <label className="mcdm-field" htmlFor="readiness-member-search">
+                      <span className="mcdm-visually-hidden">Cari equipment</span>
+                      <input
+                        id="readiness-member-search"
+                        type="search"
+                        placeholder="Cari asset, nama, atau tipe"
+                        value={memberSearch}
+                        onChange={(event) => setMemberSearch(event.target.value)}
+                      />
+                    </label>
+                    <div className="mcdm-member-options" role="group" aria-label="Pilihan equipment">
+                      {filteredMemberOptions.map((item) => {
+                        const usedByGroup = equipmentGroupNames.get(item.id);
+                        const belongsToEditingGroup = readinessGroups.find((group) => group.id === editingGroupId)?.members.some((member) => member.equipment_id === item.id);
+                        const disabled = Boolean(usedByGroup && !belongsToEditingGroup);
+                        return (
+                          <label className={`mcdm-member-option${disabled ? " is-used" : ""}`} key={item.id}>
+                            <input
+                              type="checkbox"
+                              checked={selectedEquipmentIds.includes(item.id)}
+                              disabled={disabled}
+                              onChange={() => toggleGroupMember(item.id)}
+                            />
+                            <span className="mcdm-member-details">
+                              <strong>{item.asset_id} · {item.name}</strong>
+                              <span>{item.type} · <span className={`mcdm-member-status status-${item.status.toLowerCase()}`}>{item.status}</span></span>
+                            </span>
+                            {disabled && <span className="mcdm-used-label">Sudah digunakan · {usedByGroup}</span>}
+                          </label>
+                        );
+                      })}
+                      {!filteredMemberOptions.length && <p className="mcdm-empty-cell">Equipment tidak ditemukan.</p>}
+                    </div>
+                  </div>
+                </div>
+                {groupErrors.equipment_ids
+                  ? <span id="readiness-members-error" className="mcdm-field-error" role="alert">{groupErrors.equipment_ids}</span>
+                  : <span id="readiness-members-help" className="mcdm-field-help">Pilih minimal dua equipment dengan tipe yang sama. Equipment dalam grup lain tidak dapat dipilih; keluarkan dari grup sebelumnya terlebih dahulu.</span>}
+              </fieldset>
+              {groupError && <p className="mcdm-field-error mcdm-form-error" role="alert">{groupError}</p>}
+              {groupSaveMessage && <p className="mcdm-save-success" role="status">{groupSaveMessage}</p>}
+              <button className="primary-button mcdm-group-submit" type="submit" disabled={savingGroup}>
+                {savingGroup ? "Menyimpan..." : editingGroupId ? "Simpan perubahan" : "Buat grup"}
+              </button>
+            </form>
+
+            <div className="mcdm-group-list" aria-label="Daftar Readiness Group">
+              <div className="mcdm-group-list-heading">
+                <h3>Grup tersimpan</h3>
+                <span>{readinessGroups.length} grup</span>
+              </div>
+              {readinessGroups.map((group) => (
+                <article className="mcdm-group-card" key={group.id}>
+                  <div className="mcdm-group-card-heading">
+                    <div><h4>{group.name}</h4><span>{group.equipment_type} · Jumlah minimal {group.required_units}</span></div>
+                    <div className="mcdm-group-actions">
+                      <button className="secondary-button" type="button" onClick={() => startEditingGroup(group)}>Ubah</button>
+                      <button className="delete-history-button" type="button" onClick={() => void removeGroup(group)}>Hapus</button>
+                    </div>
+                  </div>
+                  <ul className="mcdm-group-members">
+                    {group.members.map((member) => (
+                      <li key={member.id}>
+                        <span><strong>{member.asset_id}</strong> · {member.name}</span>
+                        <span className={`mcdm-member-status status-${member.status.toLowerCase()}`}>{member.status}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </article>
+              ))}
+              {!readinessGroups.length && <p className="mcdm-empty-groups">Belum ada grup. Buat grup dari equipment bertipe sama.</p>}
+            </div>
+          </div>
+        ) : (
+          <ReadinessGroupList groups={readinessGroups} />
+        )}
       </section>
 
       <section className="mcdm-silo-section" aria-labelledby="silo-dependency-title">
         <div className="mcdm-section-heading mcdm-silo-heading">
           <div>
-            <span className="mcdm-section-kicker">Kriteria level silo</span>
+            <span className="mcdm-section-kicker">Kriteria 3</span>
             <h2 id="silo-dependency-title">Silo Dependency</h2>
           </div>
-          <p>Pemetaan ini menghubungkan silo dengan mesin yang terdampak untuk kriteria level silo.</p>
+          <SyncStatusBar
+            isRefreshing={loading}
+            hasError={Boolean(siloError)}
+            onRefresh={() => void load()}
+          />
         </div>
         {sourceStatus && (
           <div className={`silo-source-banner ${sourceStatus.connected ? "connected" : "disconnected"}`} role="status">
@@ -177,7 +465,7 @@ export default function SiloMonitoring() {
             </div>
           </div>
         )}
-        {error && <p role="alert" className="form-error silo-error">{error}</p>}
+        {siloError && <p role="alert" className="form-error silo-error">{siloError}</p>}
         {sourceStatus?.connected && (
           <div className="silo-summary-grid">
             <div className="silo-summary-card"><span>Sensor tersedia</span><strong>{sourceStatus.sensor_count}</strong></div>
@@ -225,6 +513,29 @@ export default function SiloMonitoring() {
         )}
       </section>
     </section>
+  );
+}
+
+function ReadinessGroupList({ groups }: { groups: ReadinessGroup[] }) {
+  return (
+    <div className="mcdm-group-list" aria-label="Daftar Readiness Group">
+      {groups.map((group) => (
+        <article className="mcdm-group-card" key={group.id}>
+          <div className="mcdm-group-card-heading">
+            <div><h4>{group.name}</h4><span>{group.equipment_type} · Jumlah minimal {group.required_units}</span></div>
+          </div>
+          <ul className="mcdm-group-members">
+            {group.members.map((member) => (
+              <li key={member.id}>
+                <span><strong>{member.asset_id}</strong> · {member.name}</span>
+                <span className={`mcdm-member-status status-${member.status.toLowerCase()}`}>{member.status}</span>
+              </li>
+            ))}
+          </ul>
+        </article>
+      ))}
+      {!groups.length && <p className="mcdm-empty-groups">Belum ada Readiness Group.</p>}
+    </div>
   );
 }
 

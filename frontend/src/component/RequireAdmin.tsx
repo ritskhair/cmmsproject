@@ -1,8 +1,9 @@
 import { Navigate, Outlet, useOutletContext } from "react-router-dom";
 import { canAccess, getAuthSession, type AppPermission } from "../utils/auth";
+import type { EnginePreviewOutletContext } from "./DashboardLayout";
 
 export function RequireRoleAccess({ permission }: { permission: AppPermission }) {
-  const outletContext = useOutletContext();
+  const outletContext = useOutletContext<EnginePreviewOutletContext>();
   const session = getAuthSession();
 
   if (!session || !session.isLoggedIn) {

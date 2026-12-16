@@ -104,7 +104,7 @@ export default function EquipmentDetail() {
 
   async function handleDeleteEquipment() {
     if (!equipment) return;
-    if (!window.confirm(`Hapus equipment ${equipment.name}? Equipment yang masih terhubung ke EWO, Failure Catalog, atau silo mapping tidak dapat dihapus.`)) return;
+    if (!window.confirm(`Hapus equipment ${equipment.name}? Equipment yang masih terhubung ke EWO, Failure Catalog, Silo Dependency, atau Readiness Group tidak dapat dihapus.`)) return;
     setDeletingEquipment(true);
     setError("");
     try {

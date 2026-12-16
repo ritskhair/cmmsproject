@@ -15,6 +15,7 @@ from app.core.security import get_current_account, require_roles
 from app.models.component import Component
 from app.models.equipment import Equipment
 from app.models.equipment_failure import EquipmentFailureCatalog
+from app.models.readiness import ReadinessGroup, ReadinessGroupMember
 from app.models.section import Section as SectionModel
 from app.schemas.equipment import (
     ComponentCreate,
@@ -712,7 +713,19 @@ def update_equipment(equipment_id: UUID, payload: EquipmentUpdate, db: Session =
     equipment = db.query(Equipment).filter(Equipment.id == equipment_id).first()
     if not equipment:
         raise HTTPException(status_code=404, detail="Equipment not found")
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    if "type" in updates and updates["type"] != equipment.type:
+        membership = db.query(ReadinessGroupMember).filter(
+            ReadinessGroupMember.equipment_id == equipment.id,
+        ).first()
+        if membership:
+            group = db.query(ReadinessGroup).filter(ReadinessGroup.id == membership.group_id).first()
+            if group and updates["type"] != group.equipment_type:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Keluarkan equipment dari Readiness Group sebelum mengubah tipe equipment.",
+                )
+    for key, value in updates.items():
         if key == "section":
             section = db.query(SectionModel).filter(SectionModel.code == value.value).first()
             if not section:
@@ -742,4 +755,4 @@ def delete_equipment(
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Equipment masih digunakan oleh EWO, Failure Catalog, atau mapping silo dan tidak dapat dihapus.")
+        raise HTTPException(status_code=409, detail="Equipment masih digunakan oleh EWO, Failure Catalog, Silo Dependency, atau Readiness Group dan tidak dapat dihapus.")

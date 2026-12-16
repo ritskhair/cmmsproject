@@ -3,12 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import { canAccess, clearAuthSession, getAuthSession, getUserInitials, type AppPermission, type UserRole } from "../utils/auth";
 import EwoNotificationStack from "./EwoNotificationStack";
 
-type SidebarIconName = "dashboard" | "work-orders" | "equipment" | "user-management" | "mcdm-engine";
-
-export type DashboardOutletContext = {
-  mcdmPreviewEnabled: boolean;
-  setMcdmPreviewEnabled: (enabled: boolean) => void;
+export type EnginePreviewOutletContext = {
+  enginePreviewEnabled: boolean;
+  setEnginePreviewEnabled: (enabled: boolean) => void;
 };
+
+type SidebarIconName = "dashboard" | "work-orders" | "equipment" | "user-management" | "mcdm-engine";
 
 function SidebarIcon({ name }: { name: SidebarIconName }) {
   const paths: Record<SidebarIconName, string> = {
@@ -92,7 +92,7 @@ const roleLabels: Record<UserRole, string> = {
 export default function DashboardLayout() {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
-  const [mcdmPreviewEnabled, setMcdmPreviewEnabled] = useState(false);
+  const [enginePreviewEnabled, setEnginePreviewEnabled] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
   const navigate = useNavigate();
@@ -302,7 +302,7 @@ export default function DashboardLayout() {
       </aside>
 
       <main className="app-main">
-        <Outlet context={{ mcdmPreviewEnabled, setMcdmPreviewEnabled }} />
+        <Outlet context={{ enginePreviewEnabled, setEnginePreviewEnabled }} />
       </main>
       <EwoNotificationStack />
     </div>
